@@ -139,6 +139,8 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
 .cartao a { overflow-wrap: anywhere; }
 .passos { margin: 0; padding-left: 22px; }
 .passos li { margin: 6px 0; }
+.segmentos { display: flex; gap: 6px; margin-bottom: 12px; }
+.segmentos .btn { flex: 1; min-height: 44px; padding: 6px; font-size: 14px; }
 .vazio { text-align: center; color: var(--suave); padding: 40px 16px; }
 </style>
 </head>
@@ -149,14 +151,14 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
   <section id="aba-lista" class="aba"></section>
   <section id="aba-presenca" class="aba" hidden></section>
   <section id="aba-resultado" class="aba" hidden></section>
-  <section id="aba-instalar" class="aba" hidden></section>
+  <section id="aba-ajuda" class="aba" hidden></section>
 </main>
 <nav class="abas">
   <button data-acao="aba" data-aba="elenco"><span>👥</span>Elenco</button>
   <button data-acao="aba" data-aba="lista"><span>📋</span>Lista</button>
   <button data-acao="aba" data-aba="presenca"><span>✅</span>Presença</button>
   <button data-acao="aba" data-aba="resultado"><span>🎲</span>Resultado</button>
-  <button data-acao="aba" data-aba="instalar"><span>📲</span>Instalar</button>
+  <button data-acao="aba" data-aba="ajuda"><span>❓</span>Ajuda</button>
 </nav>
 <div id="modal" hidden></div>
 <div id="toast" hidden></div>
@@ -402,6 +404,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     fb: null,
     busca: '',
     modal: null,
+    ajuda: 'usar', // seção aberta na aba Ajuda: usar | regras | instalar
     dia: carregarDia(),
   };
 
@@ -453,7 +456,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
 
   // ---------- Render ----------
   // Aba -> função que desenha. As funções são declaradas mais abaixo (hoisting).
-  const TELAS = { elenco: renderElenco, lista: renderLista, presenca: renderPresenca, resultado: renderResultado, instalar: renderInstalar };
+  const TELAS = { elenco: renderElenco, lista: renderLista, presenca: renderPresenca, resultado: renderResultado, ajuda: renderAjuda };
   function render() {
     document.querySelectorAll('.aba').forEach(sec => { sec.hidden = sec.id !== 'aba-' + estado.aba; });
     document.querySelectorAll('.abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === estado.aba));
@@ -650,22 +653,99 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     '', INSTALAR.aviso, '', INSTALAR.fim,
   ].join('\n');
 
-  function renderInstalar() {
+  function htmlInstalar() {
     const instalado = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-    $('#aba-instalar').innerHTML = `
+    return `
       ${instalado ? '<div class="aviso ok">✅ O app já está instalado neste celular.</div>' : ''}
       <div class="cartao">
         <h2>${esc(INSTALAR.titulo)}</h2>
         <p>${esc(INSTALAR.intro)}</p>
         <p>🔗 <a href="${URL_APP}">${URL_APP}</a></p>
       </div>
-      ${INSTALAR.sistemas.map(([nome, passos]) => `<div class="cartao">
-        <h2>${esc(nome)}</h2>
-        <ol class="passos">${passos.map(p => `<li>${comNegrito(p)}</li>`).join('')}</ol>
-      </div>`).join('')}
+      ${cartoesAjuda(INSTALAR.sistemas, 'ol')}
       <div class="aviso">${esc(INSTALAR.aviso)}</div>
       <p class="sub">${esc(INSTALAR.fim)}</p>
       <button class="btn primario grande" data-acao="copiar-convite">📋 Copiar mensagem para o grupo</button>`;
+  }
+
+  // ----- Ajuda: Como usar e Regras do Sorteio (texto para os jogadores; **x** = negrito) -----
+  // Os números que o código decide (tentativas, vagas, tamanho do time, estrelas do avulso) vêm das
+  // constantes do sorteio. "2 goleiros", "1 a 5 estrelas" e a ordem das faixas são decisões fixas do PRD.
+  const TENTATIVAS = L.N_TENTATIVAS.toLocaleString('pt-BR');
+  const COMO_USAR = [
+    ['👥 Elenco (organizador)', [
+      'Entre com a conta **Google** de organizador. É uma vez só por celular.',
+      'Cadastre cada jogador com **nome**, **apelidos**, **estrelas** (1 a 5) e se é **mensalista**.',
+      'Na primeira vez, use o **⚡ Cadastro rápido**: cole os nomes e ajuste as estrelas de todos de uma vez.',
+      'Quem parou de jogar é **desativado** (nunca apagado) e pode ser reativado depois.',
+    ]],
+    ['📋 Lista', [
+      '**Cole a lista** do grupo do jeito que ela vem e toque em **Ler lista**.',
+      'Só contam as linhas **numeradas**. Cabeçalho e lista da carne são ignorados.',
+      'Quem tem **🥅** na lista é goleiro e fica fora do sorteio.',
+      'Confira os nomes: ✓ é cadastrado e **Avulso** é quem não está no elenco. Use **É apelido de…** quando o nome veio escrito diferente, ou **Cadastrar** para quem é novo.',
+    ]],
+    ['✅ Presença', [
+      'Toque em **Chegou** para quem já está na quadra.',
+      'A **⭐ prioridade** já vem marcada para os mensalistas, e dá para mudar na hora.',
+      'Quem não for marcado conta como **atrasado**.',
+      `Com **${L.VAGAS_QUADRA} ou mais** presentes, toque em **🎲 Sortear**.`,
+    ]],
+    ['🎲 Resultado', [
+      '**Time 1 e Time 2** começam jogando. Os outros seguem a ordem de entrada.',
+      '🕐 marca quem estava atrasado.',
+      '**🔄 Sortear de novo** gera outra combinação, também equilibrada.',
+      '**📋 Copiar para WhatsApp** copia os times para colar no grupo.',
+    ]],
+    ['📴 Sem internet', [
+      'Depois do primeiro acesso, o app abre e sorteia **sem sinal**.',
+      'Mudanças no elenco feitas sem internet são enviadas sozinhas quando o sinal volta.',
+    ]],
+  ];
+  const REGRAS = [
+    ['🥅 Goleiros e times', [
+      'Os **2 goleiros** ficam no gol o dia todo e **não entram** no sorteio.',
+      `Cada time tem **${L.TAM_TIME} jogadores de linha**. Em quadra ficam 2 times de ${L.TAM_TIME}, mais os goleiros.`,
+    ]],
+    ['⭐ Quem entra primeiro', [
+      '1º: quem **chegou** e tem **⭐ prioridade** (mensalistas).',
+      '2º: quem **chegou** sem prioridade.',
+      '3º: quem **não tinha chegado** na hora do sorteio (atrasado). Fica sempre nos últimos times.',
+      '**Mensalista atrasado perde a prioridade** e entra como atrasado.',
+      'Ninguém de uma faixa de trás entra na frente de alguém de uma faixa da frente.',
+    ]],
+    ['⚖️ Equilíbrio', [
+      'Cada jogador tem uma nota de **1 a 5 estrelas**, definida pelo organizador.',
+      `O app faz **cerca de ${TENTATIVAS} sorteios** e fica com o de times mais parecidos na soma das estrelas.`,
+      'No empate, fica com o que espalha melhor os craques, para evitar, por exemplo, dois 5 estrelas no mesmo time.',
+      '**O equilíbrio nunca passa por cima da ordem de entrada** acima.',
+      `Quem não está no elenco (**avulso**) entra com **${L.ESTRELAS_AVULSO} estrelas**.`,
+    ]],
+    ['🎲 Casos especiais', [
+      `Com **menos de ${L.VAGAS_QUADRA} presentes** não tem sorteio: o app avisa quantos faltam.`,
+      'Se o último time ficar **incompleto**, ele é completado com jogadores do **time que perder** a partida anterior, escolhidos **na tampinha**.',
+      'A mesma pessoa escrita de dois jeitos na lista **conta uma vez só**.',
+      'As estrelas **não aparecem** no texto do WhatsApp.',
+    ]],
+  ];
+  // Cartões de [título, itens]; tag 'ol' para passos numerados (Instalar), 'ul' para listas.
+  function cartoesAjuda(secoes, tag = 'ul') {
+    return secoes.map(([titulo, itens]) => `<div class="cartao">
+      <h2>${esc(titulo)}</h2>
+      <${tag} class="passos">${itens.map(t => `<li>${comNegrito(t)}</li>`).join('')}</${tag}>
+    </div>`).join('');
+  }
+
+  const SECOES_AJUDA = {
+    usar: ['Como usar', () => cartoesAjuda(COMO_USAR)],
+    regras: ['Regras do Sorteio', () => cartoesAjuda(REGRAS)],
+    instalar: ['Instalar', htmlInstalar],
+  };
+  function renderAjuda() {
+    const atual = estado.ajuda;
+    $('#aba-ajuda').innerHTML = `<div class="segmentos">${Object.entries(SECOES_AJUDA).map(([k, [rotulo]]) =>
+      `<button class="btn ${k === atual ? 'primario' : ''}" data-acao="ajuda-secao" data-secao="${k}" aria-pressed="${k === atual}">${rotulo}</button>`).join('')}</div>`
+      + SECOES_AJUDA[atual][1]();
   }
 
   // ----- Elenco -----
@@ -905,6 +985,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     },
     copiar() { copiarTexto(L.textoWhatsApp(estado.dia.resultado)); },
     'copiar-convite'() { copiarTexto(MSG_INSTALAR); },
+    'ajuda-secao'(b) { estado.ajuda = b.dataset.secao; window.scrollTo(0, 0); render(); },
 
     async entrar() {
       try { await estado.fb.entrar(); } catch (e) { toast('Erro no login: ' + (e.code || e.message), 5000); }

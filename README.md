@@ -13,7 +13,7 @@ Abra o link e adicione à tela inicial. O app abre em tela cheia, como um app no
 | **Android (Chrome)** | Abra o link no Chrome → menu **⋮** → **Adicionar à tela inicial** (ou **Instalar app**) → **Adicionar** |
 | **iPhone (Safari)** | Abra o link no Safari → **Compartilhar** (no iOS mais novo fica no menu **•••**) → **Adicionar à Tela de Início** → **Adicionar** |
 
-Se o link abrir dentro do WhatsApp, abra no navegador antes. O próprio app tem a aba **📲 Instalar** com esse passo a passo e um botão que copia a mensagem pronta para mandar no grupo.
+Se o link abrir dentro do WhatsApp, abra no navegador antes. No próprio app, a aba **❓ Ajuda → Instalar** tem esse passo a passo e um botão que copia a mensagem pronta para mandar no grupo.
 
 ## Como usar
 
@@ -23,7 +23,7 @@ O app tem 5 abas no rodapé:
 2. **📋 Lista**: cole a lista do grupo do jeito que ela vem. O app lê só as linhas numeradas, tira emojis e numeração, reconhece os nomes e apelidos do elenco (sem diferenciar acentos nem maiúsculas) e separa os goleiros pelo emoji 🥅. Dá para corrigir nomes, ligar um nome a um jogador ("É apelido de…") ou cadastrar quem é novo.
 3. **✅ Presença**: marque **Chegou** em quem já está na quadra. A **⭐ prioridade** vem marcada para mensalistas e pode ser mudada na hora.
 4. **🎲 Resultado**: um toque sorteia todos os times, e outro copia o texto para o WhatsApp.
-5. **📲 Instalar**: instruções de instalação e a mensagem para o grupo.
+5. **❓ Ajuda**: três seções para os jogadores: **Como usar**, **Regras do Sorteio** e **Instalar** (com o botão que copia a mensagem para o grupo).
 
 ### Regras do sorteio
 
