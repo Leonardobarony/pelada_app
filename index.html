@@ -18,6 +18,8 @@
   --fundo: #f3f5f3; --cartao: #ffffff; --texto: #14201a; --suave: #5b6b62; --borda: #d7ded9;
   --amarelo: #f5b301; --amarelo-claro: #fff4d1; --vermelho: #b91c1c; --azul-claro: #e6effa;
   --raio: 14px;
+  /* Altura das abas do rodapé: base da barra "Sortear", do espaço no fim da tela e do aviso flutuante. */
+  --altura-abas: 64px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -41,7 +43,7 @@ body.com-modal { overflow: hidden; }
 }
 .topo h1 { font-size: 19px; margin: 0; }
 #status { font-size: 13px; opacity: .92; text-align: right; }
-main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 96px); max-width: 640px; margin: 0 auto; }
+main { padding: 12px 12px calc(env(safe-area-inset-bottom) + var(--altura-abas) + 32px); max-width: 640px; margin: 0 auto; }
 h2 { font-size: 17px; margin: 18px 4px 8px; }
 h2 small { font-weight: normal; color: var(--suave); }
 .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 14px; margin-bottom: 12px; }
@@ -75,7 +77,7 @@ textarea { resize: vertical; min-height: 120px; }
 .item-topo input { flex: 1; min-width: 0; }
 .item-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 14px; }
 .chip { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 600; }
-.chip.ok { background: var(--verde-claro); }
+.chip.ok, .aviso.ok { background: var(--verde-claro); }
 .chip.avulso { background: var(--amarelo-claro); }
 .chip.gol { background: var(--azul-claro); }
 .aviso { background: var(--amarelo-claro); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
@@ -92,7 +94,7 @@ textarea { resize: vertical; min-height: 120px; }
 .btn-prio.on { filter: none; opacity: 1; background: var(--amarelo-claro); border-color: var(--amarelo); }
 .btn-prio:disabled { opacity: .2; cursor: default; }
 /* sticky (e não fixed): a barra ocupa o próprio espaço no fim da lista, então nunca cobre o último nome. */
-.rodape-acao { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 70px); padding: 8px 0; margin-top: 8px; background: linear-gradient(transparent, var(--fundo) 30%); z-index: 4; }
+.rodape-acao { position: sticky; bottom: calc(env(safe-area-inset-bottom) + var(--altura-abas) + 1px); padding: 8px 0; margin-top: 8px; background: linear-gradient(transparent, var(--fundo) 30%); z-index: 4; }
 .rodape-acao .aviso { margin-bottom: 6px; text-align: center; font-weight: 600; }
 .time { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px 14px; margin-bottom: 10px; }
 .time.quadra { border: 2px solid var(--verde); background: linear-gradient(var(--verde-claro), var(--cartao) 70%); }
@@ -113,7 +115,7 @@ textarea { resize: vertical; min-height: 120px; }
 .inativo { opacity: .55; }
 details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
 .abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--cartao); border-top: 1px solid var(--borda); padding-bottom: env(safe-area-inset-bottom); }
-.abas button { flex: 1; font: inherit; font-size: 12px; background: none; border: 0; color: var(--suave); padding: 8px 2px 10px; min-height: 60px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.abas button { flex: 1; font: inherit; font-size: 12px; background: none; border: 0; color: var(--suave); padding: 6px 2px; height: var(--altura-abas); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .abas button span { font-size: 22px; }
 .abas button.ativa { color: var(--verde); font-weight: 700; }
 @media (prefers-color-scheme: dark) { .abas button.ativa { color: #4ade80; } }
@@ -132,7 +134,11 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
 .rapido-linha { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px 10px; margin-bottom: 8px; }
 .rapido-linha .item-topo { margin-bottom: 4px; }
 .rapido-linha .controles { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 140px); z-index: 30; background: #1f2a24; color: #fff; padding: 12px 16px; border-radius: 12px; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 15px; }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + var(--altura-abas) + 76px); z-index: 30; background: #1f2a24; color: #fff; padding: 12px 16px; border-radius: 12px; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 15px; }
+.cartao h2:first-child { margin-top: 0; }
+.cartao a { overflow-wrap: anywhere; }
+.passos { margin: 0; padding-left: 22px; }
+.passos li { margin: 6px 0; }
 .vazio { text-align: center; color: var(--suave); padding: 40px 16px; }
 </style>
 </head>
@@ -143,12 +149,14 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
   <section id="aba-lista" class="aba"></section>
   <section id="aba-presenca" class="aba" hidden></section>
   <section id="aba-resultado" class="aba" hidden></section>
+  <section id="aba-instalar" class="aba" hidden></section>
 </main>
 <nav class="abas">
   <button data-acao="aba" data-aba="elenco"><span>👥</span>Elenco</button>
-  <button data-acao="aba" data-aba="lista"><span>📋</span>Lista do dia</button>
+  <button data-acao="aba" data-aba="lista"><span>📋</span>Lista</button>
   <button data-acao="aba" data-aba="presenca"><span>✅</span>Presença</button>
   <button data-acao="aba" data-aba="resultado"><span>🎲</span>Resultado</button>
+  <button data-acao="aba" data-aba="instalar"><span>📲</span>Instalar</button>
 </nav>
 <div id="modal" hidden></div>
 <div id="toast" hidden></div>
@@ -444,11 +452,13 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
   }
 
   // ---------- Render ----------
+  // Aba -> função que desenha. As funções são declaradas mais abaixo (hoisting).
+  const TELAS = { elenco: renderElenco, lista: renderLista, presenca: renderPresenca, resultado: renderResultado, instalar: renderInstalar };
   function render() {
-    for (const aba of ['elenco', 'lista', 'presenca', 'resultado']) $('#aba-' + aba).hidden = aba !== estado.aba;
+    document.querySelectorAll('.aba').forEach(sec => { sec.hidden = sec.id !== 'aba-' + estado.aba; });
     document.querySelectorAll('.abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === estado.aba));
     renderStatus();
-    ({ elenco: renderElenco, lista: renderLista, presenca: renderPresenca, resultado: renderResultado })[estado.aba]();
+    TELAS[estado.aba]();
   }
 
   // Redesenho que não veio do usuário (ex.: o elenco chegou do Firestore): devolve o foco,
@@ -558,7 +568,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     const d = estado.dia;
     const { unicos: linha, repetidos } = linhaDoDia();
     if (!linha.length) {
-      $('#aba-presenca').innerHTML = '<div class="vazio">Cole a lista na aba <b>Lista do dia</b> primeiro.</div>';
+      $('#aba-presenca').innerHTML = '<div class="vazio">Cole a lista na aba <b>Lista</b> primeiro.</div>';
       return;
     }
     const p = linha.filter(i => i.presente).length;
@@ -606,6 +616,56 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     h += `<div class="btn-linha"><button class="btn" data-acao="sortear">🔄 Sortear de novo</button>
       <button class="btn primario" data-acao="copiar">📋 Copiar para WhatsApp</button></div>`;
     $('#aba-resultado').innerHTML = h;
+  }
+
+  // ----- Instalar -----
+  // Uma única fonte para a aba e para a mensagem do grupo; **x** vira negrito na aba.
+  const URL_APP = 'https://leonardobarony.github.io/pelada_app/';
+  const INSTALAR = {
+    titulo: '⚽ App da Pelada',
+    intro: 'Salvem o app na tela do celular pra abrir rapidinho no domingo 👇',
+    sistemas: [
+      ['Android (Chrome)', [
+        'Abra o link no **Chrome**',
+        'Toque nos 3 pontinhos (**⋮**) lá em cima',
+        'Toque em **Adicionar à tela inicial** (ou **Instalar app**)',
+        'Confirme em **Adicionar**',
+      ]],
+      ['iPhone (Safari)', [
+        'Abra o link no **Safari**',
+        'Toque em **Compartilhar** (quadrado com a seta pra cima; nos iOS mais novos fica no menu **•••**)',
+        'Toque em **Adicionar à Tela de Início**',
+        'Confirme em **Adicionar**',
+      ]],
+    ],
+    aviso: '⚠️ Se o link abrir dentro do WhatsApp, abra no navegador antes (3 pontinhos no Android ou ícone da bússola no iPhone).',
+    fim: 'Pronto, vai aparecer o ícone igual a um app 📲',
+  };
+  const semNegrito = t => t.replace(/\*\*/g, '');
+  const comNegrito = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+
+  const MSG_INSTALAR = [
+    INSTALAR.titulo, '', INSTALAR.intro, '', `🔗 ${URL_APP}`,
+    ...INSTALAR.sistemas.flatMap(([nome, passos]) => ['', nome, ...passos.map((p, i) => `${i + 1}. ${semNegrito(p)}`)]),
+    '', INSTALAR.aviso, '', INSTALAR.fim,
+  ].join('\n');
+
+  function renderInstalar() {
+    const instalado = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    $('#aba-instalar').innerHTML = `
+      ${instalado ? '<div class="aviso ok">✅ O app já está instalado neste celular.</div>' : ''}
+      <div class="cartao">
+        <h2>${esc(INSTALAR.titulo)}</h2>
+        <p>${esc(INSTALAR.intro)}</p>
+        <p>🔗 <a href="${URL_APP}">${URL_APP}</a></p>
+      </div>
+      ${INSTALAR.sistemas.map(([nome, passos]) => `<div class="cartao">
+        <h2>${esc(nome)}</h2>
+        <ol class="passos">${passos.map(p => `<li>${comNegrito(p)}</li>`).join('')}</ol>
+      </div>`).join('')}
+      <div class="aviso">${esc(INSTALAR.aviso)}</div>
+      <p class="sub">${esc(INSTALAR.fim)}</p>
+      <button class="btn primario grande" data-acao="copiar-convite">📋 Copiar mensagem para o grupo</button>`;
   }
 
   // ----- Elenco -----
@@ -733,6 +793,20 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     return longo ? `"${longo.slice(0, 20)}…" passa de ${MAX_TEXTO} letras` : '';
   }
 
+  async function copiarTexto(texto) {
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch (e) {
+      const t = document.createElement('textarea');
+      t.value = texto; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      const ok = document.execCommand('copy');
+      t.remove();
+      if (!ok) { toast('Não consegui copiar. Tente de novo.'); return; }
+    }
+    toast('Copiado! Cole no grupo do WhatsApp.');
+  }
+
   // ---------- Ações ----------
   const acoes = {
     aba(b) { estado.aba = b.dataset.aba; window.scrollTo(0, 0); render(); },
@@ -829,20 +903,8 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
       salvarDia();
       estado.aba = 'resultado'; window.scrollTo(0, 0); render();
     },
-    async copiar() {
-      const texto = L.textoWhatsApp(estado.dia.resultado);
-      try {
-        await navigator.clipboard.writeText(texto);
-      } catch (e) {
-        const t = document.createElement('textarea');
-        t.value = texto; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
-        document.body.appendChild(t); t.select();
-        const ok = document.execCommand('copy');
-        t.remove();
-        if (!ok) { toast('Não consegui copiar. Tente de novo.'); return; }
-      }
-      toast('Copiado! Cole no grupo do WhatsApp.');
-    },
+    copiar() { copiarTexto(L.textoWhatsApp(estado.dia.resultado)); },
+    'copiar-convite'() { copiarTexto(MSG_INSTALAR); },
 
     async entrar() {
       try { await estado.fb.entrar(); } catch (e) { toast('Erro no login: ' + (e.code || e.message), 5000); }

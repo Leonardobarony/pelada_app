@@ -21,8 +21,10 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 
 - Firestore: Standard edition, `(default)` database in `southamerica-east1`. Auth: Google sign-in enabled; `leonardobarony.github.io` and `localhost` are authorized domains.
 - Use the Firebase CLI as `npx -y firebase-tools@latest ...` (`.firebaserc` sets the default project).
-- The repo is public, so the admin email never goes in tracked files. `firestore.rules` (tracked) has the `SEU_EMAIL@gmail.com` placeholder. `firestore.local.rules` (gitignored) is the same file with the real email, and it's what `firebase.json` deploys. After editing `firestore.rules`, regenerate the local copy and deploy:
-  `sed "s/SEU_EMAIL@gmail.com/<admin email>/" firestore.rules > firestore.local.rules && npx -y firebase-tools@latest deploy --only firestore:rules`
+- The repo is public, so admin emails never go in tracked files. `firestore.rules` (tracked) has the `'SEU_EMAIL@gmail.com'` placeholder (with quotes) as the admin list in `isAdmin()`. `firestore.local.rules` (gitignored) is the same file with the real list, and it's what `firebase.json` deploys. There are 3 admins with full access; the local file is the only place that lists them. After editing `firestore.rules`, regenerate the local copy keeping the current list, then deploy:
+  `ADMINS=$(grep -oE "token\.email in \[[^]]*\]" firestore.local.rules | sed -E 's/.*\[//; s/\]$//'); [ -n "$ADMINS" ] || { echo "ADMINS vazio: abortar"; exit 1; }; sed "s/'SEU_EMAIL@gmail.com'/$ADMINS/" firestore.rules > .firebase/firestore.rules.novo && mv .firebase/firestore.rules.novo firestore.local.rules && npx -y firebase-tools@latest deploy --only firestore:rules`
+  The empty-list check matters: deploying `token.email in []` locks every organizer out. `.firebase/` is gitignored.
+- Admin emails must be lowercase: Google sign-in returns Gmail addresses in lowercase and the rule comparison is case-sensitive.
 - Google sign-in was enabled with `deploy --only auth` from a temporary config file, so the support email isn't in `firebase.json`.
 
 ## Commands
