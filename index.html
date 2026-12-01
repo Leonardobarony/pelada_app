@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sorteio da Pelada</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#15803d">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pelada">
+<style>
+:root {
+  --verde: #15803d; --verde-escuro: #166534; --verde-claro: #dcfce7;
+  --fundo: #f3f5f3; --cartao: #ffffff; --texto: #14201a; --suave: #5b6b62; --borda: #d7ded9;
+  --amarelo: #f5b301; --amarelo-claro: #fff4d1; --vermelho: #b91c1c; --azul-claro: #e6effa;
+  --raio: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #0e1512; --cartao: #17211c; --texto: #e7efe9; --suave: #9aaba1; --borda: #2a3830;
+    --verde-claro: #183a26; --amarelo-claro: #3a3011; --azul-claro: #1b2a3a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--fundo); color: var(--texto);
+  -webkit-tap-highlight-color: transparent;
+}
+body.com-modal { overflow: hidden; }
+.topo {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 10px) 16px 10px;
+  background: var(--verde); color: #fff;
+}
+.topo h1 { font-size: 19px; margin: 0; }
+#status { font-size: 13px; opacity: .92; text-align: right; }
+main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 96px); max-width: 640px; margin: 0 auto; }
+h2 { font-size: 17px; margin: 18px 4px 8px; }
+h2 small { font-weight: normal; color: var(--suave); }
+.cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 14px; margin-bottom: 12px; }
+label { display: block; font-weight: 600; margin-bottom: 6px; }
+textarea, input[type=text], input[type=search] {
+  width: 100%; font: inherit; color: inherit; background: var(--fundo);
+  border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px;
+}
+textarea { resize: vertical; min-height: 120px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; font-weight: 600; color: var(--texto); background: var(--cartao);
+  border: 1px solid var(--borda); border-radius: 12px; padding: 12px 16px; min-height: 48px; cursor: pointer;
+}
+.btn.primario { background: var(--verde); border-color: var(--verde); color: #fff; }
+.btn.cheio { width: 100%; margin-top: 10px; }
+.btn.grande { width: 100%; min-height: 56px; font-size: 18px; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn-linha { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btn-linha .btn { flex: 1; }
+.link { font: inherit; font-size: 14px; background: none; border: 0; color: var(--verde); font-weight: 600; padding: 6px 4px; cursor: pointer; }
+@media (prefers-color-scheme: dark) { .link { color: #4ade80; } }
+.mini {
+  font: inherit; min-width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--borda);
+  background: var(--cartao); color: var(--texto); cursor: pointer; flex: none;
+}
+.mini.on { background: var(--verde-claro); border-color: var(--verde); }
+.lista { list-style: none; margin: 0; padding: 0; }
+.item { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px 10px; margin-bottom: 8px; }
+.item-topo { display: flex; gap: 6px; align-items: center; }
+.item-topo input { flex: 1; min-width: 0; }
+.item-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 14px; }
+.chip { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 600; }
+.chip.ok { background: var(--verde-claro); }
+.chip.avulso { background: var(--amarelo-claro); }
+.chip.gol { background: var(--azul-claro); }
+.aviso { background: var(--amarelo-claro); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+.erro { color: var(--vermelho); }
+.sub { color: var(--suave); font-size: 14px; margin: 4px 4px 10px; }
+.contador { font-weight: 700; font-size: 17px; margin: 4px 4px 12px; }
+.pres { display: flex; align-items: center; gap: 8px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px 8px 8px 12px; margin-bottom: 8px; }
+.pres.presente { border-color: var(--verde); }
+.pres-nome { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.tag { font-weight: normal; font-size: 12px; color: var(--suave); }
+.btn-chegou { font: inherit; font-weight: 700; min-width: 112px; height: 52px; border-radius: 12px; border: 2px solid var(--borda); background: var(--fundo); color: var(--texto); cursor: pointer; }
+.btn-chegou.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.btn-prio { font-size: 22px; width: 52px; height: 52px; border-radius: 12px; border: 2px solid var(--borda); background: var(--fundo); cursor: pointer; filter: grayscale(1); opacity: .5; }
+.btn-prio.on { filter: none; opacity: 1; background: var(--amarelo-claro); border-color: var(--amarelo); }
+.btn-prio:disabled { opacity: .2; cursor: default; }
+.rodape-acao { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 64px); padding: 8px 12px; background: linear-gradient(transparent, var(--fundo) 30%); z-index: 4; }
+.rodape-acao > * { max-width: 616px; margin-left: auto; margin-right: auto; }
+.rodape-acao .aviso { margin-bottom: 6px; text-align: center; font-weight: 600; }
+.time { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px 14px; margin-bottom: 10px; }
+.time.quadra { border: 2px solid var(--verde); background: linear-gradient(var(--verde-claro), var(--cartao) 70%); }
+.time-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.time-topo b { font-size: 18px; }
+.time-topo span { font-size: 13px; color: var(--suave); }
+.time ul { list-style: none; margin: 0; padding: 0; }
+.time li { padding: 4px 0; display: flex; justify-content: space-between; gap: 8px; }
+.time .completa { color: var(--suave); font-style: italic; }
+.estrelas { color: var(--amarelo); letter-spacing: 1px; white-space: nowrap; }
+.secao { font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--suave); text-transform: uppercase; margin: 16px 4px 8px; }
+.alternar { display: flex; align-items: center; gap: 10px; font-weight: 600; margin: 4px 4px 12px; }
+.alternar input { width: 22px; height: 22px; accent-color: var(--verde); }
+.jog { display: flex; align-items: center; gap: 10px; background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 10px 12px; margin-bottom: 8px; cursor: pointer; width: 100%; font: inherit; color: inherit; text-align: left; }
+.jog-nome { flex: 1; min-width: 0; }
+.jog-nome b { display: block; }
+.jog-nome small { color: var(--suave); }
+.inativo { opacity: .55; }
+details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
+.abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--cartao); border-top: 1px solid var(--borda); padding-bottom: env(safe-area-inset-bottom); }
+.abas button { flex: 1; font: inherit; font-size: 12px; background: none; border: 0; color: var(--suave); padding: 8px 2px 10px; min-height: 60px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.abas button span { font-size: 22px; }
+.abas button.ativa { color: var(--verde); font-weight: 700; }
+@media (prefers-color-scheme: dark) { .abas button.ativa { color: #4ade80; } }
+#modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+#modal[hidden] { display: none; }
+.painel { background: var(--fundo); width: 100%; max-width: 640px; max-height: 92vh; overflow: auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(env(safe-area-inset-bottom) + 16px); }
+.painel h3 { margin: 0 0 12px; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
+.campo { margin-bottom: 14px; }
+.campo small { color: var(--suave); }
+.estrelas-sel { display: flex; gap: 4px; }
+.estrelas-sel button { font-size: 30px; line-height: 1; background: none; border: 0; padding: 4px; color: var(--borda); cursor: pointer; }
+.estrelas-sel button.on { color: var(--amarelo); }
+.estrelas-sel.peq button { font-size: 24px; padding: 2px; }
+.check { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 10px; }
+.check input { width: 22px; height: 22px; accent-color: var(--verde); }
+.rapido-linha { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px 10px; margin-bottom: 8px; }
+.rapido-linha .item-topo { margin-bottom: 4px; }
+.rapido-linha .controles { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 140px); z-index: 30; background: #1f2a24; color: #fff; padding: 12px 16px; border-radius: 12px; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 15px; }
+.vazio { text-align: center; color: var(--suave); padding: 40px 16px; }
+</style>
+</head>
+<body>
+<header class="topo"><h1>⚽ Sorteio da Pelada</h1><span id="status"></span></header>
+<main>
+  <section id="aba-elenco" class="aba" hidden></section>
+  <section id="aba-lista" class="aba"></section>
+  <section id="aba-presenca" class="aba" hidden></section>
+  <section id="aba-resultado" class="aba" hidden></section>
+</main>
+<nav class="abas">
+  <button data-acao="aba" data-aba="elenco"><span>👥</span>Elenco</button>
+  <button data-acao="aba" data-aba="lista"><span>📋</span>Lista do dia</button>
+  <button data-acao="aba" data-aba="presenca"><span>✅</span>Presença</button>
+  <button data-acao="aba" data-aba="resultado"><span>🎲</span>Resultado</button>
+</nav>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+
+<script src="config.js"></script>
+
+<!-- Lógica pura (parser e sorteio). Sem DOM: é testada em Node por tests/run.js. -->
+<script id="logica">
+(function (raiz) {
+  'use strict';
+  const N_TENTATIVAS = 5000;
+  const TAM_TIME = 4;
+  const VAGAS_QUADRA = 8;
+  const GOLEIRO = '\u{1F945}'; // 🥅
+  // Emojis, bandeiras, tons de pele, seletores de variação, ZWJ e keycap.
+  const RE_EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}︎️‍⃣]/gu;
+  // R1/R2: número no começo, seguido de espaço, - . ) – — ou fim da linha.
+  const RE_LINHA = /^(\d{1,3})(?:\s*[-.)–—]\s*|\s+|$)(.*)$/;
+
+  function limparNome(s) {
+    return String(s ?? '').replace(RE_EMOJI, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function normalizar(s) {
+    return limparNome(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  }
+  function capitalizar(s) {
+    return s ? s.charAt(0).toLocaleUpperCase('pt-BR') + s.slice(1) : s;
+  }
+
+  function parseLista(texto) {
+    const linha = [], goleiros = [], avisos = [];
+    const vistos = new Map();
+    let leuJogador = false;
+    for (const bruta of String(texto ?? '').split(/\r?\n/)) {
+      const t = bruta.trim();
+      if (leuJogador && /^\*.+\*$/.test(t)) break; // R4: lista da carne
+      const m = RE_LINHA.exec(t);
+      if (!m) continue; // R1
+      const resto = m[2];
+      const goleiro = resto.includes(GOLEIRO); // R5
+      const nome = capitalizar(limparNome(resto.split(GOLEIRO).join(' '))); // R6, R7, R8
+      if (!nome) continue; // R3
+      leuJogador = true;
+      const chave = normalizar(nome);
+      if (vistos.has(chave)) { vistos.get(chave).n++; continue; } // R11
+      const item = { nome, goleiro };
+      vistos.set(chave, { item, n: 1 });
+      (goleiro ? goleiros : linha).push(item);
+    }
+    for (const { item, n } of vistos.values()) if (n > 1) avisos.push(`${item.nome} aparece ${n}x`);
+    return { linha, goleiros, avisos };
+  }
+
+  // Mapa nome/apelido normalizado -> jogador ativo. Nome principal tem preferência sobre apelido.
+  function indexarElenco(elenco) {
+    const ativos = (elenco || []).filter(j => j.ativo !== false);
+    const mapa = new Map();
+    for (const j of ativos) { const k = normalizar(j.nome); if (k && !mapa.has(k)) mapa.set(k, j); }
+    for (const j of ativos) for (const a of j.apelidos || []) { const k = normalizar(a); if (k && !mapa.has(k)) mapa.set(k, j); }
+    return mapa;
+  }
+
+  function embaralhar(arr, rng) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  function emTimes(fila) {
+    const t = [];
+    for (let i = 0; i < fila.length; i += TAM_TIME) t.push(fila.slice(i, i + TAM_TIME));
+    return t;
+  }
+  function soma(time) { return time.reduce((s, j) => s + j.estrelas, 0); }
+
+  // [principal, desempate]. Principal: dispersão das somas (com 2 times equivale à diferença).
+  // Desempate: para cada posição do ranking interno, diferença entre o maior e o menor.
+  // O time incompleto fica de fora: ele será completado por quem perder.
+  function pontuar(times) {
+    const completos = times.filter(t => t.length === TAM_TIME);
+    if (completos.length < 2) return [0, 0];
+    const somas = completos.map(soma);
+    const media = somas.reduce((a, b) => a + b, 0) / somas.length;
+    const principal = somas.reduce((s, x) => s + (x - media) ** 2, 0);
+    const ord = completos.map(t => t.map(j => j.estrelas).sort((a, b) => b - a));
+    let desempate = 0;
+    for (let r = 0; r < TAM_TIME; r++) {
+      const col = ord.map(o => o[r]);
+      desempate += Math.max(...col) - Math.min(...col);
+    }
+    return [principal, desempate];
+  }
+  function ehMelhor(a, b) {
+    return a[0] < b[0] - 1e-9 || (Math.abs(a[0] - b[0]) < 1e-9 && a[1] < b[1]);
+  }
+
+  // jogadores: [{ nome, estrelas, presente, prioridade, ... }] (só jogadores de linha)
+  function sortear(jogadores, opcoes = {}) {
+    const rng = opcoes.rng || Math.random;
+    const n = opcoes.tentativas || N_TENTATIVAS;
+    const f1 = jogadores.filter(j => j.presente && j.prioridade);
+    const f2 = jogadores.filter(j => j.presente && !j.prioridade);
+    const f3 = jogadores.filter(j => !j.presente);
+    const presentes = f1.length + f2.length;
+    if (presentes < VAGAS_QUADRA) {
+      const faltam = VAGAS_QUADRA - presentes;
+      return { erro: `Faltam ${faltam} para começar`, faltam };
+    }
+
+    // Etapa A: 8 vagas, faixa por faixa. A faixa com candidatos demais é a que sorteia quem entra.
+    const fixos = f1.length >= VAGAS_QUADRA ? [] : f1;
+    const pool = f1.length >= VAGAS_QUADRA ? f1 : f2;
+    const precisa = VAGAS_QUADRA - fixos.length;
+    let melhorA = null, notaA = null;
+    for (let i = 0; i < n; i++) {
+      const escolhidos = fixos.concat(embaralhar(pool, rng).slice(0, precisa));
+      const times = emTimes(embaralhar(escolhidos, rng));
+      const nota = pontuar(times);
+      if (!notaA || ehMelhor(nota, notaA)) { melhorA = times; notaA = nota; }
+    }
+
+    // Etapa B: o resto em fila por faixa, blocos de 4. Só se embaralha dentro de cada faixa,
+    // então o equilíbrio nunca passa um jogador na frente de outro de faixa melhor.
+    const emQuadra = new Set(melhorA.flat());
+    const r1 = f1.filter(j => !emQuadra.has(j));
+    const r2 = f2.filter(j => !emQuadra.has(j));
+    let melhorB = [], notaB = null;
+    if (r1.length + r2.length + f3.length > 0) {
+      for (let i = 0; i < n; i++) {
+        const fila = [...embaralhar(r1, rng), ...embaralhar(r2, rng), ...embaralhar(f3, rng)];
+        const times = emTimes(fila);
+        const nota = pontuar(times);
+        if (!notaB || ehMelhor(nota, notaB)) { melhorB = times; notaB = nota; }
+      }
+    }
+
+    const times = [...melhorA, ...melhorB].map((js, i) => ({
+      numero: i + 1,
+      emQuadra: i < 2,
+      jogadores: js,
+      soma: soma(js),
+      media: js.length ? soma(js) / js.length : 0,
+      faltam: TAM_TIME - js.length,
+    }));
+    return { times };
+  }
+
+  function dataCurta(d) {
+    const x = new Date(d);
+    return String(x.getDate()).padStart(2, '0') + '/' + String(x.getMonth() + 1).padStart(2, '0');
+  }
+
+  // resultado: { data, goleiros: [nome], times: [{ numero, emQuadra, jogadores: [{nome}], faltam }] }
+  function textoWhatsApp(resultado) {
+    const linhaTime = t => {
+      const nomes = t.jogadores.map(j => j.nome).join(', ');
+      if (t.faltam > 0) {
+        const q = t.jogadores.length;
+        return `Time ${t.numero} (${q} jogador${q > 1 ? 'es' : ''}): ${nomes} + ${t.faltam} do time que perder 🎲`;
+      }
+      return `Time ${t.numero}: ${nomes}`;
+    };
+    const partes = [`⚽ PELADA — ${dataCurta(resultado.data)}`];
+    if (resultado.goleiros && resultado.goleiros.length) partes.push('', `🥅 Goleiros: ${resultado.goleiros.join(', ')}`);
+    partes.push('', '🟢 EM QUADRA', ...resultado.times.filter(t => t.emQuadra).map(linhaTime));
+    const fora = resultado.times.filter(t => !t.emQuadra);
+    if (fora.length) partes.push('', '⏳ PRÓXIMOS', ...fora.map(linhaTime));
+    return partes.join('\n');
+  }
+
+  raiz.Logica = {
+    TAM_TIME, VAGAS_QUADRA, N_TENTATIVAS,
+    limparNome, normalizar, capitalizar, parseLista, indexarElenco, sortear, pontuar, textoWhatsApp, dataCurta,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+
+<script>
+(function () {
+  'use strict';
+  const L = window.Logica;
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const estrelasTxt = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+  const CHAVE_DIA = 'pelada.dia.v1';
+  const MSG_OFFLINE = 'Alteração salva no celular, será enviada quando tiver internet';
+
+  // ---------- Estado ----------
+  const estado = {
+    aba: 'lista',
+    status: 'iniciando', // sem-config | deslogado | carregando | ok | negado | erro
+    erro: '',
+    usuario: null,
+    elenco: [],
+    indice: new Map(),
+    doCache: false,
+    pendentes: false,
+    fb: null,
+    busca: '',
+    modal: null,
+    dia: carregarDia(),
+  };
+
+  function diaVazio() { return { texto: '', itens: [], avisos: [], resultado: null, mostrarEstrelas: false }; }
+  function carregarDia() {
+    try {
+      const d = JSON.parse(localStorage.getItem(CHAVE_DIA));
+      if (d && Array.isArray(d.itens)) return Object.assign(diaVazio(), d);
+    } catch (e) { /* localStorage indisponível ou corrompido */ }
+    return diaVazio();
+  }
+  function salvarDia() {
+    try { localStorage.setItem(CHAVE_DIA, JSON.stringify(estado.dia)); } catch (e) { /* sem espaço / modo privado */ }
+  }
+  let seq = Date.now();
+  const novoUid = () => (seq++).toString(36);
+  const itemPorUid = uid => estado.dia.itens.find(i => i.uid === uid);
+  const cadastrado = item => estado.indice.get(L.normalizar(item.nome)) || null;
+  const nomeExibido = item => { const j = cadastrado(item); return j ? j.nome : item.nome; };
+  const podeEditar = () => estado.status === 'ok';
+
+  // ---------- Toast ----------
+  let toastTimer = null;
+  function toast(msg, ms = 2800) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  }
+
+  // ---------- Render ----------
+  function render() {
+    for (const aba of ['elenco', 'lista', 'presenca', 'resultado']) $('#aba-' + aba).hidden = aba !== estado.aba;
+    document.querySelectorAll('.abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === estado.aba));
+    renderStatus();
+    ({ elenco: renderElenco, lista: renderLista, presenca: renderPresenca, resultado: renderResultado })[estado.aba]();
+  }
+
+  function renderStatus() {
+    const s = estado.status;
+    let t = '';
+    if (s === 'sem-config') t = '⚠️ Firebase não configurado';
+    else if (s === 'iniciando' || s === 'carregando') t = 'carregando…';
+    else if (s === 'deslogado') t = 'não conectado';
+    else if (s === 'negado') t = '⛔ sem acesso';
+    else if (s === 'erro') t = '⚠️ erro';
+    else if (estado.pendentes) t = '⏳ enviando alterações';
+    else if (estado.doCache || !navigator.onLine) t = '📴 offline';
+    else t = '🟢 online';
+    $('#status').textContent = t;
+  }
+
+  function avisoElenco() {
+    if (estado.status === 'ok' || estado.status === 'iniciando' || estado.status === 'carregando') return '';
+    return `<div class="aviso">Elenco não carregado: todos os nomes entram como <b>avulsos (3★)</b>. ${estado.status === 'sem-config' ? 'Configure o Firebase no <code>config.js</code>.' : 'Entre na aba <b>Elenco</b>.'}</div>`;
+  }
+
+  // ----- Lista do dia -----
+  function renderLista() {
+    const d = estado.dia;
+    const goleiros = d.itens.filter(i => i.goleiro);
+    const linha = d.itens.filter(i => !i.goleiro);
+    let h = avisoElenco();
+    h += `<div class="cartao">
+      <label for="texto-lista">Cole a lista do WhatsApp</label>
+      <textarea id="texto-lista" data-campo="texto" rows="6" placeholder="1 André&#10;2 Ismar&#10;9 🥅 Marcelo&#10;...">${esc(d.texto)}</textarea>
+      <button class="btn primario cheio" data-acao="ler-lista">Ler lista</button>
+    </div>`;
+    if (!d.itens.length) { $('#aba-lista').innerHTML = h; return; }
+    if (d.avisos.length) h += `<div class="aviso">⚠️ Repetidos (contados uma vez só): ${esc(d.avisos.join(' · '))}</div>`;
+    h += `<h2>🥅 Goleiros <small>(${goleiros.length}, fora do sorteio)</small></h2>`;
+    h += goleiros.length ? `<ul class="lista">${goleiros.map(linhaRevisao).join('')}</ul>` : '<p class="sub">Nenhum goleiro (🥅) na lista.</p>';
+    h += `<h2>Linha <small>(${linha.length})</small></h2><ul class="lista">${linha.map(linhaRevisao).join('')}</ul>`;
+    h += `<div class="cartao"><label for="novo-nome">Adicionar nome</label>
+      <div class="item-topo"><input type="text" id="novo-nome" placeholder="Nome" autocomplete="off"><button class="btn" data-acao="adicionar-item">Adicionar</button></div></div>`;
+    h += `<button class="btn primario grande" data-acao="aba" data-aba="presenca">Ir para presença →</button>`;
+    $('#aba-lista').innerHTML = h;
+  }
+
+  function linhaRevisao(item) {
+    const j = cadastrado(item);
+    let info;
+    if (item.goleiro) info = `<span class="chip gol">Goleiro${j ? ' · ' + esc(j.nome) : ''}</span>`;
+    else if (j) info = `<span class="chip ok">✓ ${esc(j.nome)} · <span class="estrelas">${estrelasTxt(j.estrelas)}</span></span>`;
+    else {
+      info = '<span class="chip avulso">Avulso · 3★</span>';
+      if (podeEditar()) info += `<button class="link" data-acao="apelido-de" data-uid="${item.uid}">É apelido de…</button><button class="link" data-acao="cadastrar-item" data-uid="${item.uid}">Cadastrar</button>`;
+    }
+    return `<li class="item">
+      <div class="item-topo">
+        <input type="text" data-campo="nome-item" data-uid="${item.uid}" value="${esc(item.nome)}" aria-label="Nome">
+        <button class="mini ${item.goleiro ? 'on' : ''}" data-acao="alternar-goleiro" data-uid="${item.uid}" title="Goleiro">🥅</button>
+        <button class="mini" data-acao="remover-item" data-uid="${item.uid}" title="Remover">✕</button>
+      </div>
+      <div class="item-info">${info}</div>
+    </li>`;
+  }
+
+  // ----- Presença -----
+  function renderPresenca() {
+    const d = estado.dia;
+    const linha = d.itens.filter(i => !i.goleiro);
+    if (!linha.length) {
+      $('#aba-presenca').innerHTML = '<div class="vazio">Cole a lista na aba <b>Lista do dia</b> primeiro.</div>';
+      return;
+    }
+    const p = linha.filter(i => i.presente).length;
+    const pp = linha.filter(i => i.presente && i.prioridade).length;
+    const goleiros = d.itens.filter(i => i.goleiro).map(nomeExibido);
+    let h = `<div class="contador">${p} presentes (${pp} prioridade) / ${linha.length} na lista</div>`;
+    if (goleiros.length) h += `<p class="sub">🥅 Goleiros: ${esc(goleiros.join(', '))}</p>`;
+    h += '<ul class="lista">' + linha.map(i => `
+      <li class="pres ${i.presente ? 'presente' : ''}">
+        <div class="pres-nome">${esc(nomeExibido(i))}${cadastrado(i) ? '' : ' <span class="tag">avulso</span>'}</div>
+        <button class="btn-chegou ${i.presente ? 'on' : ''}" data-acao="chegou" data-uid="${i.uid}">${i.presente ? '✓ Chegou' : 'Chegou'}</button>
+        <button class="btn-prio ${i.prioridade ? 'on' : ''}" data-acao="prioridade" data-uid="${i.uid}" ${i.presente ? '' : 'disabled'} aria-label="Prioridade" aria-pressed="${!!i.prioridade}">⭐</button>
+      </li>`).join('') + '</ul>';
+    if (p) h += '<button class="link" data-acao="limpar-presenca">Desmarcar todos</button>';
+    const faltam = L.VAGAS_QUADRA - p;
+    h += `<div class="rodape-acao">${faltam > 0 ? `<div class="aviso">Faltam ${faltam} para começar</div>` : ''}
+      <button class="btn primario grande" data-acao="sortear" ${faltam > 0 ? 'disabled' : ''}>🎲 Sortear</button></div>`;
+    $('#aba-presenca').innerHTML = h;
+  }
+
+  // ----- Resultado -----
+  function renderResultado() {
+    const r = estado.dia.resultado;
+    if (!r) { $('#aba-resultado').innerHTML = '<div class="vazio">Nenhum sorteio ainda. Marque a presença e toque em <b>Sortear</b>.</div>'; return; }
+    const mostrar = estado.dia.mostrarEstrelas;
+    const card = t => `<div class="time ${t.emQuadra ? 'quadra' : ''}">
+      <div class="time-topo"><b>Time ${t.numero}</b><span>soma ${t.soma} · média ${t.media.toFixed(1).replace('.', ',')}</span></div>
+      <ul>${t.jogadores.map(j => `<li><span>${esc(j.nome)}${j.atrasado ? ' 🕐' : ''}</span>${mostrar ? `<span class="estrelas">${estrelasTxt(j.estrelas)}</span>` : ''}</li>`).join('')}
+      ${t.faltam > 0 ? `<li class="completa">+ ${t.faltam} do time que perder 🎲</li>` : ''}</ul></div>`;
+    let h = `<p class="sub">Sorteio de ${L.dataCurta(r.data)}</p>`;
+    h += `<label class="alternar"><input type="checkbox" data-campo="mostrar-estrelas" ${mostrar ? 'checked' : ''}> Mostrar estrelas</label>`;
+    if (r.goleiros.length) h += `<p class="sub">🥅 Goleiros: ${esc(r.goleiros.join(', '))}</p>`;
+    h += '<div class="secao">🟢 Em quadra</div>' + r.times.filter(t => t.emQuadra).map(card).join('');
+    const fora = r.times.filter(t => !t.emQuadra);
+    if (fora.length) h += '<div class="secao">⏳ Próximos</div>' + fora.map(card).join('');
+    h += `<div class="btn-linha"><button class="btn" data-acao="sortear">🔄 Sortear de novo</button>
+      <button class="btn primario" data-acao="copiar">📋 Copiar para WhatsApp</button></div>`;
+    $('#aba-resultado').innerHTML = h;
+  }
+
+  // ----- Elenco -----
+  function renderElenco() {
+    const el = $('#aba-elenco');
+    const s = estado.status;
+    if (s === 'sem-config') {
+      el.innerHTML = `<div class="cartao"><b>Firebase ainda não configurado.</b><p>Cole o <code>firebaseConfig</code> do seu projeto em <code>config.js</code> (passo a passo no PRD, seção 6.0). Enquanto isso, a lista e o sorteio funcionam com todos como avulsos (3★).</p></div>`;
+      return;
+    }
+    if (s === 'iniciando' || s === 'carregando') { el.innerHTML = '<div class="vazio">Carregando elenco…</div>'; return; }
+    if (s === 'deslogado') {
+      el.innerHTML = `<div class="cartao"><p>Entre com a conta Google do organizador para ver e editar o elenco. O login é feito uma vez só neste celular.</p>
+        <button class="btn primario cheio" data-acao="entrar">Entrar com Google</button></div>`;
+      return;
+    }
+    const conta = estado.usuario ? `<p class="sub">Conectado como ${esc(estado.usuario.email)} · <button class="link" data-acao="sair">Sair</button></p>` : '';
+    if (s === 'negado') { el.innerHTML = `<div class="cartao erro">Este e-mail não tem acesso ao elenco. Peça para incluí-lo nas regras do Firestore.</div>${conta}`; return; }
+    if (s === 'erro') { el.innerHTML = `<div class="cartao erro">Erro ao carregar o elenco: ${esc(estado.erro)}</div>${conta}`; return; }
+    const ativos = estado.elenco.filter(j => j.ativo !== false);
+    const inativos = estado.elenco.filter(j => j.ativo === false);
+    el.innerHTML = `${conta}
+      <div class="btn-linha"><button class="btn primario" data-acao="novo-jogador">+ Novo jogador</button><button class="btn" data-acao="cadastro-rapido">⚡ Cadastro rápido</button></div>
+      <h2>Ativos <small>(${ativos.length})</small></h2>
+      <input type="search" data-campo="busca" placeholder="Buscar nome ou apelido" value="${esc(estado.busca)}" autocomplete="off">
+      <div id="lista-elenco" style="margin-top:10px"></div>
+      ${inativos.length ? `<details><summary>Inativos (${inativos.length})</summary>${inativos.map(botaoJogador).join('')}</details>` : ''}`;
+    renderListaElenco();
+  }
+  function renderListaElenco() {
+    const alvo = $('#lista-elenco');
+    if (!alvo) return;
+    const q = L.normalizar(estado.busca);
+    const ativos = estado.elenco.filter(j => j.ativo !== false)
+      .filter(j => !q || [j.nome, ...(j.apelidos || [])].some(n => L.normalizar(n).includes(q)));
+    alvo.innerHTML = ativos.length ? ativos.map(botaoJogador).join('')
+      : `<div class="vazio">${estado.elenco.length ? 'Ninguém encontrado.' : 'Elenco vazio. Use o <b>Cadastro rápido</b> para a primeira carga.'}</div>`;
+  }
+  function botaoJogador(j) {
+    return `<button class="jog ${j.ativo === false ? 'inativo' : ''}" data-acao="editar-jogador" data-id="${esc(j.id)}">
+      <span class="jog-nome"><b>${esc(j.nome)}${j.mensalista ? ' ⭐' : ''}</b>${(j.apelidos || []).length ? `<small>${esc(j.apelidos.join(', '))}</small>` : ''}</span>
+      <span class="estrelas">${estrelasTxt(j.estrelas)}</span></button>`;
+  }
+
+  // ----- Modais -----
+  function abrirModal(m) { estado.modal = m; renderModal(); }
+  function fecharModal() { estado.modal = null; renderModal(); }
+  function seletorEstrelas(valor, acao, extra = '', peq = false) {
+    return `<div class="estrelas-sel ${peq ? 'peq' : ''}">${[1, 2, 3, 4, 5].map(v =>
+      `<button type="button" class="${v <= valor ? 'on' : ''}" data-acao="${acao}" data-v="${v}" ${extra} aria-label="${v} estrelas">★</button>`).join('')}</div>`;
+  }
+  function renderModal() {
+    const el = $('#modal');
+    const m = estado.modal;
+    document.body.classList.toggle('com-modal', !!m);
+    if (!m) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    const fechar = '<button class="mini" data-acao="fechar-modal" aria-label="Fechar">✕</button>';
+    if (m.tipo === 'jogador') {
+      el.innerHTML = `<div class="painel">
+        <h3>${m.id ? 'Editar jogador' : 'Novo jogador'} ${fechar}</h3>
+        <div class="campo"><label for="m-nome">Nome</label><input type="text" id="m-nome" data-m="nome" value="${esc(m.nome)}" autocomplete="off"></div>
+        <div class="campo"><label for="m-apelidos">Apelidos</label><input type="text" id="m-apelidos" data-m="apelidos" value="${esc(m.apelidos)}" autocomplete="off">
+          <small>Separados por vírgula. Ex.: Mbbape, Mbappé</small></div>
+        <div class="campo"><label>Estrelas</label>${seletorEstrelas(m.estrelas, 'm-estrela')}</div>
+        <label class="check"><input type="checkbox" data-m="mensalista" ${m.mensalista ? 'checked' : ''}> Mensalista (pré-marca a ⭐ prioridade)</label>
+        ${m.id ? `<label class="check"><input type="checkbox" data-m="ativo" ${m.ativo ? 'checked' : ''}> Ativo</label>` : ''}
+        <button class="btn primario grande" data-acao="salvar-jogador">Salvar</button>
+      </div>`;
+    } else if (m.tipo === 'apelido') {
+      const item = itemPorUid(m.uid);
+      el.innerHTML = `<div class="painel">
+        <h3>"${esc(item ? item.nome : '')}" é apelido de… ${fechar}</h3>
+        <input type="search" data-m="busca" placeholder="Buscar jogador" value="${esc(m.busca)}" autocomplete="off">
+        <div id="lista-apelido" style="margin-top:10px"></div></div>`;
+      renderListaApelido();
+    } else if (m.tipo === 'rapido') {
+      el.innerHTML = `<div class="painel">
+        <h3>⚡ Cadastro rápido ${fechar}</h3>
+        <div class="campo"><label for="m-rapido">Cole os nomes</label>
+          <textarea id="m-rapido" data-m="texto" rows="5" placeholder="Um nome por linha, ou a lista do WhatsApp">${esc(m.texto)}</textarea>
+          <small>Aceita a lista do WhatsApp (linhas numeradas) ou um nome por linha. Quem já está cadastrado é ignorado.</small>
+          <button class="btn cheio" data-acao="rapido-ler">Ler nomes</button></div>
+        ${m.aviso ? `<div class="aviso">${esc(m.aviso)}</div>` : ''}
+        ${m.linhas.map((r, i) => `<div class="rapido-linha">
+          <div class="item-topo"><input type="text" data-r="${i}" value="${esc(r.nome)}" aria-label="Nome"><button class="mini" data-acao="r-remover" data-i="${i}" aria-label="Remover">✕</button></div>
+          <div class="controles">${seletorEstrelas(r.estrelas, 'r-estrela', `data-i="${i}"`, true)}
+            <button class="mini ${r.mensalista ? 'on' : ''}" data-acao="r-mensal" data-i="${i}" style="padding:0 10px">⭐ Mensalista</button></div>
+        </div>`).join('')}
+        ${m.linhas.length ? `<button class="btn primario grande" data-acao="rapido-salvar">Salvar ${m.linhas.length} jogador${m.linhas.length > 1 ? 'es' : ''}</button>` : ''}
+      </div>`;
+    }
+  }
+  function renderListaApelido() {
+    const m = estado.modal, alvo = $('#lista-apelido');
+    if (!m || !alvo) return;
+    const q = L.normalizar(m.busca);
+    const lista = estado.elenco.filter(j => j.ativo !== false && (!q || L.normalizar(j.nome).includes(q)));
+    alvo.innerHTML = lista.map(j => `<button class="jog" data-acao="ligar-apelido" data-id="${esc(j.id)}">
+      <span class="jog-nome"><b>${esc(j.nome)}</b>${(j.apelidos || []).length ? `<small>${esc(j.apelidos.join(', '))}</small>` : ''}</span></button>`).join('')
+      || '<div class="vazio">Ninguém encontrado.</div>';
+  }
+
+  // ---------- Gravação no Firestore ----------
+  function gravar(promessa, msgOk = 'Salvo') {
+    if (!navigator.onLine) toast(MSG_OFFLINE, 4000);
+    promessa.then(() => { if (navigator.onLine) toast(msgOk); })
+      .catch(e => toast('Erro ao salvar: ' + (e.code === 'permission-denied' ? 'sem permissão' : e.message), 5000));
+  }
+  function conflitoNome(nomes, ignorarId) {
+    for (const n of nomes) {
+      const j = estado.indice.get(L.normalizar(n));
+      if (j && j.id !== ignorarId) return `"${n}" já reconhece ${j.nome}`;
+    }
+    return '';
+  }
+
+  // ---------- Ações ----------
+  const acoes = {
+    aba(b) { estado.aba = b.dataset.aba; window.scrollTo(0, 0); render(); },
+
+    'ler-lista'() {
+      const texto = $('#texto-lista').value;
+      const r = L.parseLista(texto);
+      if (!r.linha.length && !r.goleiros.length) { toast('Nenhum nome encontrado. Só linhas que começam com número contam.'); return; }
+      const d = estado.dia;
+      if (d.itens.length && !confirm('Substituir a lista atual? A presença e o sorteio serão zerados.')) return;
+      d.texto = texto;
+      d.itens = [...r.goleiros, ...r.linha].map(x => ({ uid: novoUid(), nome: x.nome, goleiro: x.goleiro, presente: false, prioridade: false }));
+      d.avisos = r.avisos;
+      d.resultado = null;
+      salvarDia(); render();
+      toast(`${r.linha.length} de linha, ${r.goleiros.length} goleiro${r.goleiros.length === 1 ? '' : 's'}`);
+    },
+    'remover-item'(b) {
+      const d = estado.dia;
+      d.itens = d.itens.filter(i => i.uid !== b.dataset.uid);
+      salvarDia(); render();
+    },
+    'alternar-goleiro'(b) {
+      const i = itemPorUid(b.dataset.uid);
+      i.goleiro = !i.goleiro;
+      i.presente = false; i.prioridade = false;
+      salvarDia(); render();
+    },
+    'adicionar-item'() {
+      const nome = L.capitalizar(L.limparNome($('#novo-nome').value));
+      if (!nome) return;
+      if (estado.dia.itens.some(i => L.normalizar(i.nome) === L.normalizar(nome))) { toast(`${nome} já está na lista`); return; }
+      estado.dia.itens.push({ uid: novoUid(), nome, goleiro: false, presente: false, prioridade: false });
+      salvarDia(); render();
+    },
+    'apelido-de'(b) { abrirModal({ tipo: 'apelido', uid: b.dataset.uid, busca: '' }); },
+    'ligar-apelido'(b) {
+      const item = itemPorUid(estado.modal.uid);
+      const fb = estado.fb;
+      if (item && fb) {
+        gravar(fb.updateDoc(fb.doc(fb.db, 'jogadores', b.dataset.id), {
+          apelidos: fb.arrayUnion(item.nome), atualizadoEm: fb.serverTimestamp(),
+        }), 'Apelido salvo');
+      }
+      fecharModal();
+    },
+    'cadastrar-item'(b) { acoes['novo-jogador'](null, itemPorUid(b.dataset.uid).nome); },
+
+    chegou(b) {
+      const i = itemPorUid(b.dataset.uid);
+      i.presente = !i.presente;
+      const j = cadastrado(i);
+      i.prioridade = i.presente ? !!(j && j.mensalista) : false;
+      salvarDia(); render();
+    },
+    prioridade(b) {
+      const i = itemPorUid(b.dataset.uid);
+      if (!i.presente) return;
+      i.prioridade = !i.prioridade;
+      salvarDia(); render();
+    },
+    'limpar-presenca'() {
+      if (!confirm('Desmarcar a presença de todos?')) return;
+      estado.dia.itens.forEach(i => { i.presente = false; i.prioridade = false; });
+      salvarDia(); render();
+    },
+    sortear() {
+      const d = estado.dia;
+      const jogadores = d.itens.filter(i => !i.goleiro).map(i => {
+        const j = cadastrado(i);
+        return { nome: nomeExibido(i), estrelas: j ? j.estrelas : 3, presente: !!i.presente, prioridade: !!(i.presente && i.prioridade) };
+      });
+      const r = L.sortear(jogadores);
+      if (r.erro) { toast(r.erro); return; }
+      d.resultado = {
+        data: new Date().toISOString(),
+        goleiros: d.itens.filter(i => i.goleiro).map(nomeExibido),
+        times: r.times.map(t => ({
+          numero: t.numero, emQuadra: t.emQuadra, soma: t.soma, media: t.media, faltam: t.faltam,
+          jogadores: t.jogadores.map(j => ({ nome: j.nome, estrelas: j.estrelas, atrasado: !j.presente })),
+        })),
+      };
+      salvarDia();
+      estado.aba = 'resultado'; window.scrollTo(0, 0); render();
+    },
+    async copiar() {
+      const texto = L.textoWhatsApp(estado.dia.resultado);
+      try {
+        await navigator.clipboard.writeText(texto);
+      } catch (e) {
+        const t = document.createElement('textarea');
+        t.value = texto; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+        document.body.appendChild(t); t.select();
+        const ok = document.execCommand('copy');
+        t.remove();
+        if (!ok) { toast('Não consegui copiar. Tente de novo.'); return; }
+      }
+      toast('Copiado! Cole no grupo do WhatsApp.');
+    },
+
+    async entrar() {
+      try { await estado.fb.entrar(); } catch (e) { toast('Erro no login: ' + (e.code || e.message), 5000); }
+    },
+    sair() { if (confirm('Sair da conta neste celular?')) estado.fb.sair(); },
+    'novo-jogador'(b, nome) {
+      abrirModal({ tipo: 'jogador', id: null, nome: nome ? L.capitalizar(nome) : '', apelidos: '', estrelas: 3, mensalista: false, ativo: true });
+    },
+    'editar-jogador'(b) {
+      const j = estado.elenco.find(x => x.id === b.dataset.id);
+      if (!j) return;
+      abrirModal({ tipo: 'jogador', id: j.id, nome: j.nome, apelidos: (j.apelidos || []).join(', '), estrelas: j.estrelas, mensalista: !!j.mensalista, ativo: j.ativo !== false });
+    },
+    'm-estrela'(b) { estado.modal.estrelas = Number(b.dataset.v); renderModal(); },
+    'salvar-jogador'() {
+      const m = estado.modal, fb = estado.fb;
+      const nome = L.capitalizar(L.limparNome(m.nome));
+      if (!nome) { toast('Preencha o nome'); return; }
+      const apelidos = [...new Set(m.apelidos.split(',').map(L.limparNome).filter(a => a && L.normalizar(a) !== L.normalizar(nome)))];
+      if (m.ativo) {
+        const c = conflitoNome([nome, ...apelidos], m.id);
+        if (c && !confirm(`${c}. Salvar mesmo assim?`)) return;
+      }
+      const dados = { nome, apelidos, estrelas: m.estrelas, mensalista: !!m.mensalista, ativo: !!m.ativo, atualizadoEm: fb.serverTimestamp() };
+      if (m.id) gravar(fb.updateDoc(fb.doc(fb.db, 'jogadores', m.id), dados));
+      else gravar(fb.addDoc(fb.col, { ...dados, criadoEm: fb.serverTimestamp() }));
+      fecharModal();
+    },
+    'cadastro-rapido'() {
+      abrirModal({ tipo: 'rapido', texto: estado.dia.texto || '', linhas: [], aviso: '' });
+    },
+    'rapido-ler'() {
+      const m = estado.modal;
+      const r = L.parseLista(m.texto);
+      let nomes = r.linha.map(x => x.nome);
+      if (!nomes.length && !r.goleiros.length) {
+        nomes = m.texto.split(/\r?\n/).map(s => L.capitalizar(L.limparNome(s))).filter(Boolean);
+      }
+      const vistos = new Set(m.linhas.map(x => L.normalizar(x.nome)));
+      let ja = 0;
+      for (const n of nomes) {
+        const k = L.normalizar(n);
+        if (estado.indice.has(k)) { ja++; continue; }
+        if (vistos.has(k)) continue;
+        vistos.add(k);
+        m.linhas.push({ nome: n, estrelas: 3, mensalista: false });
+      }
+      const partes = [];
+      if (ja) partes.push(`${ja} já cadastrado${ja > 1 ? 's' : ''}, ignorado${ja > 1 ? 's' : ''}`);
+      if (r.goleiros.length) partes.push(`goleiros (🥅) não entram: ${r.goleiros.map(g => g.nome).join(', ')}`);
+      m.aviso = partes.join(' · ');
+      renderModal();
+    },
+    'r-estrela'(b) { estado.modal.linhas[b.dataset.i].estrelas = Number(b.dataset.v); renderModal(); },
+    'r-mensal'(b) { const r = estado.modal.linhas[b.dataset.i]; r.mensalista = !r.mensalista; renderModal(); },
+    'r-remover'(b) { estado.modal.linhas.splice(Number(b.dataset.i), 1); renderModal(); },
+    'rapido-salvar'() {
+      const fb = estado.fb, m = estado.modal;
+      const linhas = m.linhas.map(r => ({ ...r, nome: L.capitalizar(L.limparNome(r.nome)) })).filter(r => r.nome);
+      if (!linhas.length) return;
+      const lote = fb.writeBatch(fb.db);
+      for (const r of linhas) {
+        lote.set(fb.doc(fb.col), {
+          nome: r.nome, apelidos: [], estrelas: r.estrelas, mensalista: r.mensalista, ativo: true,
+          criadoEm: fb.serverTimestamp(), atualizadoEm: fb.serverTimestamp(),
+        });
+      }
+      gravar(lote.commit(), `${linhas.length} jogadores salvos`);
+      fecharModal();
+    },
+    'fechar-modal'() { fecharModal(); },
+  };
+
+  document.addEventListener('click', e => {
+    if (e.target.id === 'modal') { fecharModal(); return; }
+    const b = e.target.closest('[data-acao]');
+    if (!b || b.disabled) return;
+    const f = acoes[b.dataset.acao];
+    if (f) f(b);
+  });
+
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.campo === 'texto') { estado.dia.texto = t.value; salvarDia(); }
+    else if (t.dataset.campo === 'busca') { estado.busca = t.value; renderListaElenco(); }
+    else if (t.dataset.m && estado.modal) {
+      estado.modal[t.dataset.m] = t.type === 'checkbox' ? t.checked : t.value;
+      if (t.dataset.m === 'busca') renderListaApelido();
+    } else if (t.dataset.r !== undefined && estado.modal) {
+      estado.modal.linhas[t.dataset.r].nome = t.value;
+    }
+  });
+
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.campo === 'nome-item') {
+      const i = itemPorUid(t.dataset.uid);
+      const nome = L.capitalizar(L.limparNome(t.value));
+      if (i && nome) i.nome = nome;
+      salvarDia(); render();
+    } else if (t.dataset.campo === 'mostrar-estrelas') {
+      estado.dia.mostrarEstrelas = t.checked;
+      salvarDia(); render();
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'novo-nome') acoes['adicionar-item']();
+    if (e.key === 'Escape' && estado.modal) fecharModal();
+  });
+  window.addEventListener('online', renderStatus);
+  window.addEventListener('offline', renderStatus);
+
+  // ---------- Firebase ----------
+  function atualizarElenco(lista) {
+    estado.elenco = lista.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    estado.indice = L.indexarElenco(lista);
+    render();
+    if (estado.modal && estado.modal.tipo === 'apelido') renderListaApelido();
+  }
+
+  async function iniciarFirebase() {
+    const cfg = window.PELADA_CONFIG && window.PELADA_CONFIG.firebase;
+    if (!cfg || !cfg.apiKey || cfg.apiKey.startsWith('COLE')) { estado.status = 'sem-config'; render(); return; }
+    try {
+      const [fa, fau, fs] = await Promise.all([
+        import('./vendor/firebase/firebase-app.js'),
+        import('./vendor/firebase/firebase-auth.js'),
+        import('./vendor/firebase/firebase-firestore.js'),
+      ]);
+      const app = fa.initializeApp(cfg);
+      const auth = fau.initializeAuth(app, {
+        persistence: [fau.indexedDBLocalPersistence, fau.browserLocalPersistence],
+        popupRedirectResolver: fau.browserPopupRedirectResolver,
+      });
+      const db = fs.initializeFirestore(app, {
+        localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
+      });
+      const col = fs.collection(db, 'jogadores');
+      estado.fb = {
+        db, col,
+        doc: fs.doc, addDoc: fs.addDoc, updateDoc: fs.updateDoc, writeBatch: fs.writeBatch,
+        serverTimestamp: fs.serverTimestamp, arrayUnion: fs.arrayUnion,
+        async entrar() {
+          const prov = new fau.GoogleAuthProvider();
+          try {
+            await fau.signInWithPopup(auth, prov);
+          } catch (e) {
+            // No app instalado (standalone) o popup pode não abrir: tenta por redirecionamento.
+            if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) {
+              await fau.signInWithRedirect(auth, prov);
+            } else if (e.code !== 'auth/popup-closed-by-user') throw e;
+          }
+        },
+        sair: () => fau.signOut(auth),
+      };
+      fau.getRedirectResult(auth).catch(e => toast('Erro no login: ' + (e.code || e.message), 5000));
+
+      let pararEscuta = null;
+      fau.onAuthStateChanged(auth, usuario => {
+        estado.usuario = usuario;
+        if (pararEscuta) { pararEscuta(); pararEscuta = null; }
+        if (!usuario) { estado.status = 'deslogado'; atualizarElenco([]); return; }
+        estado.status = 'carregando'; render();
+        pararEscuta = fs.onSnapshot(col, { includeMetadataChanges: true }, snap => {
+          estado.status = 'ok';
+          estado.doCache = snap.metadata.fromCache;
+          estado.pendentes = snap.metadata.hasPendingWrites;
+          atualizarElenco(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        }, err => {
+          estado.status = err.code === 'permission-denied' ? 'negado' : 'erro';
+          estado.erro = err.message;
+          render();
+        });
+      });
+    } catch (e) {
+      estado.status = 'erro';
+      estado.erro = e.message;
+      render();
+    }
+  }
+
+  render();
+  iniciarFirebase();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* sem SW: só perde o offline */ });
+  }
+})();
+</script>
+</body>
+</html>

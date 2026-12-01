@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-There is no code yet. The only source of truth is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you implement anything, and don't reopen settled decisions. UI text, domain terms and the data model are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
+v1 is implemented. The spec is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you change behavior, and don't reopen settled decisions. UI text, domain terms and the data model are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
 
 ## What it is
 
@@ -13,10 +13,20 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 ## Stack and constraints
 
 - Plain HTML, CSS and JS. There's no build step, no framework and no bundler. The whole app lives in `index.html`, with CSS and JS inline.
-- The only dependency is the **Firebase JS SDK** (modular, v10+: app, auth, firestore). It's vendored under `vendor/firebase/` (no CDN) so it works offline.
+- The only dependency is the **Firebase JS SDK** 10.14.1 (app, auth, firestore ESM builds from gstatic). It's vendored under `vendor/firebase/` (no CDN) so it works offline. When updating it, rewrite the `from"https://www.gstatic.com/.../firebase-app.js"` imports in auth/firestore to `./firebase-app.js`.
 - Hosting is GitHub Pages (repo `pelada_app`, URL `https://leonardobarony.github.io/pelada_app/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app.
-- Planned files: `index.html`, `manifest.json`, `sw.js`, `config.js` (the `firebaseConfig` object, which is not secret; security comes from the rules), `vendor/firebase/`, `firestore.rules`, `icons/icon-{192,512}.png`.
-- Run it locally over HTTP, not `file://`, because the service worker needs localhost or HTTPS. Any static server works, for example `python3 -m http.server`.
+- `config.js` holds `window.PELADA_CONFIG.firebase` (not secret; security comes from `firestore.rules`). While `apiKey` starts with `COLE`, the app runs in "sem-config" mode: Firebase is never loaded and every name is an avulso. `firestore.rules` keeps the `SEU_EMAIL@gmail.com` placeholder on purpose because the repo is public; the real email is set only in the Firebase console.
+
+## Commands
+
+- Run locally: `python3 -m http.server` and open `http://localhost:8000/`. Use HTTP, not `file://`, because the service worker needs localhost or HTTPS. The SW is cache-first, so after editing files do a hard reload or unregister it in devtools.
+- Tests: `node tests/run.js` (no dependencies, no single-test filter; it's one small file). It extracts the `<script id="logica">` block from `index.html` and runs it in a `vm` context.
+
+## Code layout in `index.html`
+
+- `<script id="logica">` is pure logic with no DOM: parser, name normalization and matching, draw, WhatsApp text. It exposes `window.Logica`. Keep it DOM-free so `tests/run.js` can run it; put new rules there and cover them with a test.
+- The second script is the UI: one `estado` object, `render*()` functions that rebuild each tab's `innerHTML`, and event delegation through `data-acao` (clicks, mapped to the `acoes` table), `data-campo`/`data-m`/`data-r` (inputs). Text inputs update state without re-rendering so focus isn't lost.
+- Firebase is loaded with dynamic `import()` inside `iniciarFirebase()`, only when `config.js` is filled in.
 
 ## Architecture (spread across the PRD)
 
@@ -25,7 +35,7 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 - The day's state (pasted list, attendance, draw result) lives only in `localStorage` (wrap access in try/catch). It's never written to Firestore.
 - "Avulsos" (walk-ins who aren't registered) get a fixed 3 stars and are **never saved**.
 
-**Offline model:** use Firestore's native offline cache (`initializeFirestore` with `persistentLocalCache`); the roster is read from it without a connection. Roster edits made offline are queued by Firestore and sync automatically, and the app shows "Alteração salva no celular, será enviada quando tiver internet". Parsing and the draw run 100% on the device. The service worker uses cache-first for static assets only (including `vendor/firebase/`). Firestore and Auth calls must **not** go through the SW cache.
+**Offline model:** Firestore's native offline cache (`initializeFirestore` with `persistentLocalCache`); the roster is read from it without a connection. Roster edits made offline are queued by Firestore and sync automatically, and the app shows "Alteração salva no celular, será enviada quando tiver internet". Parsing and the draw run 100% on the device. The service worker uses cache-first for static assets only (including `vendor/firebase/`). Firestore and Auth calls must **not** go through the SW cache.
 
 **Auth/security:** Firebase Auth with Google sign-in, done once per phone (`browserLocalPersistence`). `firestore.rules` (example in PRD §6.0) allows read and create/update only for admin emails (`request.auth.token.email`), validates the document shape (`estrelas` int 1–5, non-empty `nome`, `apelidos` list, booleans), and denies delete. Known risk: popup/redirect login can fail in iOS standalone mode. Fallbacks are logging in once via Safari or switching to email-link sign-in.
 
