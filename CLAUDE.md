@@ -14,7 +14,7 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 
 - Plain HTML, CSS and JS. There's no build step, no framework and no bundler. The whole app lives in `index.html`, with CSS and JS inline.
 - The only dependency is the **Firebase JS SDK** (modular, v10+: app, auth, firestore). It's vendored under `vendor/firebase/` (no CDN) so it works offline.
-- Hosting is GitHub Pages (repo `pelada`, URL `https://leonardobarony.github.io/pelada/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app.
+- Hosting is GitHub Pages (repo `pelada_app`, URL `https://leonardobarony.github.io/pelada_app/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app.
 - Planned files: `index.html`, `manifest.json`, `sw.js`, `config.js` (the `firebaseConfig` object, which is not secret; security comes from the rules), `vendor/firebase/`, `firestore.rules`, `icons/icon-{192,512}.png`.
 - Run it locally over HTTP, not `file://`, because the service worker needs localhost or HTTPS. Any static server works, for example `python3 -m http.server`.
 

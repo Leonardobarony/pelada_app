@@ -322,7 +322,7 @@ service cloud.firestore {
 Arquivos do projeto:
 
 ```
-pelada/
+pelada_app/
 ├── index.html        # app completo
 ├── manifest.json     # nome, ícone, cores, modo tela cheia
 ├── sw.js             # service worker (cache para funcionar offline)
@@ -350,9 +350,9 @@ pelada/
 
 ### 6.2 Hospedagem — GitHub Pages
 
-- Repositório público `pelada` no GitHub (conta `Leonardobarony`).
+- Repositório público `pelada_app` no GitHub (conta `Leonardobarony`).
 - GitHub Pages ativado na branch `main`, pasta raiz.
-- URL final: `https://leonardobarony.github.io/pelada/`.
+- URL final: `https://leonardobarony.github.io/pelada_app/`.
 - HTTPS automático, que é obrigatório para o service worker funcionar.
 - Para atualizar o app: fazer commit e push, e incrementar a versão do cache no `sw.js`.
 - Alternativa equivalente: Vercel, conectado ao mesmo repositório.
