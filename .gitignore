@@ -1,0 +1,5 @@
+# Regras com o e-mail real do admin (gerado a partir de firestore.rules). Não vai para o repositório público.
+firestore.local.rules
+# Logs e cache da Firebase CLI
+firebase-debug*.log
+.firebase/

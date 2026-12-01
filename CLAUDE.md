@@ -15,7 +15,15 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 - Plain HTML, CSS and JS. There's no build step, no framework and no bundler. The whole app lives in `index.html`, with CSS and JS inline.
 - The only dependency is the **Firebase JS SDK** 10.14.1 (app, auth, firestore ESM builds from gstatic). It's vendored under `vendor/firebase/` (no CDN) so it works offline. When updating it, rewrite the `from"https://www.gstatic.com/.../firebase-app.js"` imports in auth/firestore to `./firebase-app.js`.
 - Hosting is GitHub Pages (repo `pelada_app`, URL `https://leonardobarony.github.io/pelada_app/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app.
-- `config.js` holds `window.PELADA_CONFIG.firebase` (not secret; security comes from `firestore.rules`). While `apiKey` starts with `COLE`, the app runs in "sem-config" mode: Firebase is never loaded and every name is an avulso. `firestore.rules` keeps the `SEU_EMAIL@gmail.com` placeholder on purpose because the repo is public; the real email is set only in the Firebase console.
+- `config.js` holds `window.PELADA_CONFIG.firebase` for project `pelada-7bd1e` (web app `1:847151404993:web:d9455388dcce0ee1464140`). These values aren't secret; security comes from the rules. If `apiKey` starts with `COLE`, the app runs in "sem-config" mode: Firebase is never loaded and every name is an avulso.
+
+## Firebase project (`pelada-7bd1e`)
+
+- Firestore: Standard edition, `(default)` database in `southamerica-east1`. Auth: Google sign-in enabled; `leonardobarony.github.io` and `localhost` are authorized domains.
+- Use the Firebase CLI as `npx -y firebase-tools@latest ...` (`.firebaserc` sets the default project).
+- The repo is public, so the admin email never goes in tracked files. `firestore.rules` (tracked) has the `SEU_EMAIL@gmail.com` placeholder. `firestore.local.rules` (gitignored) is the same file with the real email, and it's what `firebase.json` deploys. After editing `firestore.rules`, regenerate the local copy and deploy:
+  `sed "s/SEU_EMAIL@gmail.com/<admin email>/" firestore.rules > firestore.local.rules && npx -y firebase-tools@latest deploy --only firestore:rules`
+- Google sign-in was enabled with `deploy --only auth` from a temporary config file, so the support email isn't in `firebase.json`.
 
 ## Commands
 

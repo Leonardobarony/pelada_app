@@ -1,13 +1,14 @@
-// Configuração do Firebase. Estes valores NÃO são secretos: a proteção vem do firestore.rules.
-// Cole aqui o objeto firebaseConfig do console (Configurações do projeto → Seus apps → Web).
+// Configuração do Firebase (projeto pelada-7bd1e). Estes valores NÃO são secretos:
+// a proteção vem do firestore.rules. Gerado com:
+//   npx -y firebase-tools@latest apps:sdkconfig WEB 1:847151404993:web:d9455388dcce0ee1464140
 // Depois de trocar este arquivo, incremente a versão do cache em sw.js.
 window.PELADA_CONFIG = {
   firebase: {
-    apiKey: 'COLE_AQUI_A_API_KEY',
-    authDomain: 'SEU-PROJETO.firebaseapp.com',
-    projectId: 'SEU-PROJETO',
-    storageBucket: 'SEU-PROJETO.appspot.com',
-    messagingSenderId: '000000000000',
-    appId: '1:000000000000:web:0000000000000000',
+    apiKey: 'AIzaSyADHhfzAsSWfzSZYykkiNxAHrr-kh6jYgc',
+    authDomain: 'pelada-7bd1e.firebaseapp.com',
+    projectId: 'pelada-7bd1e',
+    storageBucket: 'pelada-7bd1e.firebasestorage.app',
+    messagingSenderId: '847151404993',
+    appId: '1:847151404993:web:d9455388dcce0ee1464140',
   },
 };
