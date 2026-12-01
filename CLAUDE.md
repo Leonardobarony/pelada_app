@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-There is no code yet. The only source of truth is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you implement anything, and don't reopen settled decisions. UI text, domain terms and the DB schema are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
+There is no code yet. The only source of truth is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you implement anything, and don't reopen settled decisions. UI text, domain terms and the data model are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
 
 ## What it is
 
@@ -13,21 +13,21 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 ## Stack and constraints
 
 - Plain HTML, CSS and JS. There's no build step, no framework and no bundler. The whole app lives in `index.html`, with CSS and JS inline.
-- The only dependency is `supabase-js` v2. It's vendored at `vendor/supabase.js` (no CDN) so it works offline.
-- Hosting is GitHub Pages (repo `pelada_app`, URL `https://leonardobarony.github.io/pelada_app/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app.
-- Planned files: `index.html`, `manifest.json`, `sw.js`, `config.js` (Supabase URL + anon key only, never the service key), `vendor/supabase.js`, `sql/schema.sql`, `icons/icon-{192,512}.png`.
+- The only dependency is the **Firebase JS SDK** (modular, v10+: app, auth, firestore). It's vendored under `vendor/firebase/` (no CDN) so it works offline.
+- Hosting is GitHub Pages (repo `pelada`, URL `https://leonardobarony.github.io/pelada/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app.
+- Planned files: `index.html`, `manifest.json`, `sw.js`, `config.js` (the `firebaseConfig` object, which is not secret; security comes from the rules), `vendor/firebase/`, `firestore.rules`, `icons/icon-{192,512}.png`.
 - Run it locally over HTTP, not `file://`, because the service worker needs localhost or HTTPS. Any static server works, for example `python3 -m http.server`.
 
 ## Architecture (spread across the PRD)
 
 **Data split:**
-- Supabase table `jogadores` holds the persistent roster: name, `apelidos text[]`, stars, `mensalista`, `ativo`. Players are never deleted; they're set to `ativo = false`.
-- `localStorage` holds a cached copy of the roster plus the day's state: the pasted list, attendance and the draw result. The day's state is never written to the DB.
+- Firestore collection `jogadores` (one doc per player, auto ID) holds the persistent roster: `nome`, `apelidos` (array), `estrelas` (int 1–5), `mensalista`, `ativo`, `criadoEm`/`atualizadoEm` (`serverTimestamp()`). Players are never deleted; they're set to `ativo = false`.
+- The day's state (pasted list, attendance, draw result) lives only in `localStorage` (wrap access in try/catch). It's never written to Firestore.
 - "Avulsos" (walk-ins who aren't registered) get a fixed 3 stars and are **never saved**.
 
-**Offline model:** the app downloads the roster when it's online and caches it in `localStorage` (wrap access in try/catch). Parsing and the draw run 100% on the device. Editing the roster needs a connection; there's no offline queue in v1. The service worker uses cache-first for static assets only. Supabase API calls must **not** go through the SW cache.
+**Offline model:** use Firestore's native offline cache (`initializeFirestore` with `persistentLocalCache`); the roster is read from it without a connection. Roster edits made offline are queued by Firestore and sync automatically, and the app shows "Alteração salva no celular, será enviada quando tiver internet". Parsing and the draw run 100% on the device. The service worker uses cache-first for static assets only (including `vendor/firebase/`). Firestore and Auth calls must **not** go through the SW cache.
 
-**Auth/RLS:** login is a Supabase magic link, and only roster editing requires it. Authenticated users can read. Insert and update are limited to an admin email list checked via `auth.email()`. Delete isn't allowed.
+**Auth/security:** Firebase Auth with Google sign-in, done once per phone (`browserLocalPersistence`). `firestore.rules` (example in PRD §6.0) allows read and create/update only for admin emails (`request.auth.token.email`), validates the document shape (`estrelas` int 1–5, non-empty `nome`, `apelidos` list, booleans), and denies delete. Known risk: popup/redirect login can fail in iOS standalone mode. Fallbacks are logging in once via Safari or switching to email-link sign-in.
 
 **Pipeline:** paste the WhatsApp list → parse → review and match names → attendance → draw → result and copy to WhatsApp.
 
@@ -37,7 +37,7 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
    - Stop at a `*...*` line once players have been read. This skips the "lista da carne".
    - **Only 🥅 marks a goalkeeper.** All other emoji (flags, variation selectors) are stripped, and the person stays a field player.
    - Deduplicate names and warn about duplicates.
-2. **Matching:** compare against each player's name **and** aliases, ignoring case and accents. Normalize on the client; the DB has no extension for this. Unmatched names become avulsos, with the options "É apelido de..." (link to a registered player) or "Cadastrar".
+2. **Matching:** compare against each player's name **and** aliases, ignoring case and accents. Normalization happens on the client (the whole roster is downloaded). Unmatched names become avulsos, with the options "É apelido de..." (link to a registered player) or "Cadastrar".
 3. **Priority bands** (§4.4): (1) present and marked mensalista, (2) present but not mensalista, (3) late, meaning not marked present. A late mensalista loses priority. The ⭐ priority toggle on the attendance screen is what counts. The DB `mensalista` flag only pre-fills it.
 4. **Draw** (§4.5): pick the best of about 5,000 random tries.
    - Main goal: smallest gap in star totals between teams.

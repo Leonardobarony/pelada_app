@@ -2,7 +2,7 @@
 
 **Status:** planejamento concluído, todas as decisões fechadas, pronto para implementar
 **Última atualização:** 01/12/2026
-**Formato de entrega:** HTML (HTML + CSS + JavaScript puro) como **PWA**, hospedado no **GitHub Pages**, com o elenco no **Supabase**, instalável na tela inicial do celular e com o sorteio funcionando offline
+**Formato de entrega:** HTML (HTML + CSS + JavaScript puro) como **PWA**, hospedado no **GitHub Pages**, com o elenco no **Firebase (Firestore)**, instalável na tela inicial do celular e com o sorteio funcionando offline
 
 ---
 
@@ -29,9 +29,9 @@ Sortear os times da pelada de forma **equilibrada**, usando uma classificação 
 
 ## 4. Funcionalidades
 
-### 4.1 Cadastro do elenco (banco de dados no Supabase)
+### 4.1 Cadastro do elenco (banco de dados no Firebase)
 
-O elenco fica num **banco de dados no Supabase**, e não no celular. O cadastro é **manual**, feito pelo organizador no app.
+O elenco fica num **banco de dados no Firebase (Cloud Firestore)**, e não no celular. O cadastro é **manual**, feito pelo organizador no app.
 
 - **Quem é cadastrado:** os jogadores fixos da pelada.
 - **Quem não é cadastrado:** os **avulsos**. Eles nunca são salvos no banco (ver 4.1.2).
@@ -227,7 +227,7 @@ Time 4: ...
 
 ## 5. Telas
 
-0. **Login**: entrada do organizador por link mágico enviado por e-mail. Só é pedido para cadastrar ou editar o elenco.
+0. **Login**: entrada do organizador com conta Google, feita **uma vez** no celular. Depois disso, o elenco é carregado e editado sem pedir login de novo.
 1. **Elenco**: cadastro e edição de jogadores (estrelas, apelidos, mensalista, ativo), com o "Cadastro rápido" para a primeira carga.
 2. **Lista do dia**: colar o texto do WhatsApp e revisar o reconhecimento dos nomes.
 3. **Presença**: marcar quem chegou.
@@ -238,63 +238,98 @@ Navegação por abas no rodapé, pensada para celular.
 ## 6. Requisitos técnicos
 
 - App principal em `index.html`, com HTML, CSS e JS embutidos.
-- Única dependência externa: `supabase-js` v2, com **cópia local** no repositório (`vendor/supabase.js`) para funcionar offline.
+- Única dependência externa: **Firebase JS SDK** (modular, v10+), com **cópia local** no repositório (`vendor/firebase/`) para funcionar offline.
 - **O sorteio roda 100% no celular**: o algoritmo não depende do banco nem da internet.
 - Layout mobile-first, com botões grandes.
 
-### 6.0 Banco de dados — Supabase
+### 6.0 Banco de dados — Firebase (Cloud Firestore)
 
-**Tabela `jogadores`:**
+**Por que Firebase:** o plano gratuito (Spark) **não pausa por falta de uso**, ao contrário do Supabase gratuito. Os limites gratuitos de leitura, escrita e armazenamento sobram para um elenco de poucas dezenas de jogadores.
 
-| Coluna | Tipo | Observação |
+**Coleção `jogadores`** (um documento por jogador):
+
+| Campo | Tipo | Observação |
 |---|---|---|
-| `id` | `uuid` PK | `default gen_random_uuid()` |
-| `nome` | `text` | nome principal, exibido nos times |
-| `apelidos` | `text[]` | variações de escrita (ex.: `{Mbbape, Mbappé}`) |
-| `estrelas` | `smallint` | `check (estrelas between 1 and 5)`, `default 3` |
-| `mensalista` | `boolean` | `default false`, pré-marca a ⭐ prioridade |
-| `ativo` | `boolean` | `default true` |
-| `criado_em` | `timestamptz` | `default now()` |
-| `atualizado_em` | `timestamptz` | atualizado via trigger |
+| *(id do documento)* | string | gerado automaticamente pelo Firestore |
+| `nome` | string | nome principal, exibido nos times |
+| `apelidos` | array de strings | variações de escrita (ex.: `["Mbbape", "Mbappé"]`) |
+| `estrelas` | number | de 1 a 5, padrão 3 (validado nas regras de segurança) |
+| `mensalista` | boolean | padrão `false`; pré-marca a ⭐ prioridade |
+| `ativo` | boolean | padrão `true` |
+| `criadoEm` | timestamp | `serverTimestamp()` |
+| `atualizadoEm` | timestamp | `serverTimestamp()` a cada edição |
 
-- Índice para a busca: o app normaliza os nomes (sem acentos, em minúsculas) **no próprio celular**, já que o elenco é pequeno. Não é preciso extensão no banco.
-- Os **avulsos não são gravados** em nenhuma tabela.
+- Comparação de nomes: o app normaliza os nomes (sem acentos, em minúsculas) **no próprio celular**, já que o elenco é pequeno e é baixado inteiro.
+- Os **avulsos não são gravados** no banco.
 
-**Segurança (RLS):**
-- RLS **ligado** na tabela `jogadores`.
-- **Leitura:** só para usuários autenticados. As estrelas não ficam expostas para quem só tem o link do site.
-- **Escrita (insert/update):** só para o e-mail do organizador. A policy compara `auth.email()` com uma lista de e-mails de administradores, que permite incluir outro organizador no futuro.
+**Segurança (Firestore Security Rules):**
+- **Leitura:** só para usuários autenticados que estejam na lista de administradores. As estrelas não ficam expostas para quem só tem o link do site.
+- **Escrita (create/update):** só para o e-mail do organizador. A regra compara `request.auth.token.email` com uma lista de e-mails autorizados (coleção `config/admins` ou lista fixa nas regras), o que permite incluir outro organizador no futuro.
+- **Validação nas regras:** `estrelas` entre 1 e 5, `nome` como string não vazia, `apelidos` como lista.
 - **Delete:** não permitido; usa-se `ativo = false`.
-- No front fica só a **anon key**, que é segura com RLS. A service key nunca vai para o front.
+- A configuração do Firebase no front (`apiKey`, `projectId` etc.) **não é secreta**. A proteção vem das regras de segurança.
 
-**Autenticação:**
-- Supabase Auth com **link mágico por e-mail**, sem senha.
-- A sessão fica guardada no celular, então o login é feito uma vez.
+**Exemplo de regras (`firestore.rules`):**
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email in ['SEU_EMAIL@gmail.com'];
+    }
+    function jogadorValido() {
+      let d = request.resource.data;
+      return d.nome is string && d.nome.size() > 0
+        && d.estrelas is int && d.estrelas >= 1 && d.estrelas <= 5
+        && d.apelidos is list
+        && d.mensalista is bool && d.ativo is bool;
+    }
+    match /jogadores/{id} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && jogadorValido();
+      allow delete: if false;
+    }
+  }
+}
+```
+
+**Autenticação (Firebase Authentication):**
+- **Login com conta Google**, sem senha nova para criar.
+- O domínio `leonardobarony.github.io` precisa ser incluído em **Authentication → Settings → Authorized domains**.
+- A sessão fica guardada no celular (`browserLocalPersistence`), então o login é feito uma vez.
+- **Ponto de atenção:** no iPhone, com o app instalado na tela inicial (modo standalone), o login por popup ou redirecionamento pode falhar. Testar primeiro no iPhone. Se der problema, as alternativas são:
+  - fazer o login uma vez pelo Safari;
+  - trocar para o login por **link no e-mail** (*email link*).
 
 **Modo offline:**
-- Ao abrir o app com internet, o elenco é baixado do Supabase e guardado em **cache local** (`localStorage`, com `try/catch`).
+- Usar o cache offline nativo do Firestore (`initializeFirestore` com `persistentLocalCache`). O elenco fica salvo no celular e é lido sem internet.
 - Na quadra sem sinal, o app usa o cache, e o sorteio funciona normalmente.
-- Edições no elenco **exigem internet**. Sem conexão, o app mostra o aviso "Sem conexão, edição indisponível" e não enfileira alterações, para manter a v1 simples.
-- O estado do dia (lista colada, presença e resultado) fica **só no celular**, em `localStorage`. Não vai para o banco na v1.
+- **Bônus do Firestore:** edições feitas sem internet ficam na fila e são **sincronizadas sozinhas** quando o sinal volta. O app mostra o aviso "Alteração salva no celular, será enviada quando tiver internet".
+- O estado do dia (lista colada, presença e resultado) fica **só no celular**, em `localStorage` com `try/catch`. Não vai para o banco na v1.
 
-**Plano gratuito:**
-- Sobra para o uso previsto.
-- Projetos sem atividade por cerca de 1 semana são pausados e precisam ser reativados no painel. Com a pelada semanal, o risco é baixo.
+**Configuração do projeto Firebase (passo a passo):**
+1. Criar o projeto em `console.firebase.google.com`. O Google Analytics é opcional e pode ficar desligado.
+2. Adicionar um app **Web** e copiar o objeto `firebaseConfig` para o `config.js`.
+3. Ativar o **Firestore Database** em modo produção, numa região próxima (ex.: `southamerica-east1`, São Paulo).
+4. Ativar **Authentication → Google**.
+5. Incluir `leonardobarony.github.io` nos domínios autorizados.
+6. Publicar as regras de `firestore.rules`.
 
 ### 6.1 PWA (Progressive Web App)
 
 Arquivos do projeto:
 
 ```
-pelada_app/
+pelada/
 ├── index.html        # app completo
 ├── manifest.json     # nome, ícone, cores, modo tela cheia
 ├── sw.js             # service worker (cache para funcionar offline)
-├── config.js         # URL do projeto Supabase + anon key
+├── config.js         # firebaseConfig do projeto
 ├── vendor/
-│   └── supabase.js   # supabase-js v2 (cópia local)
-├── sql/
-│   └── schema.sql    # tabela jogadores, trigger e policies RLS
+│   └── firebase/     # Firebase SDK: app, auth e firestore (cópia local)
+├── firestore.rules   # regras de segurança do Firestore
 └── icons/
     ├── icon-192.png
     └── icon-512.png
@@ -307,17 +342,17 @@ pelada_app/
   - cores de tema e de fundo;
   - ícones de 192 e 512 px.
 - **sw.js:**
-  - estratégia *cache-first* para `index.html`, `manifest.json`, `vendor/supabase.js` e os ícones;
-  - as chamadas à API do Supabase **não** passam pelo cache do service worker; o cache do elenco é feito pelo app (ver 6.0);
+  - estratégia *cache-first* para `index.html`, `manifest.json`, os arquivos de `vendor/firebase/` e os ícones;
+  - as chamadas ao Firestore e ao Auth **não** passam pelo cache do service worker; o cache do elenco é feito pelo próprio Firestore (ver 6.0);
   - funciona **sem internet na quadra** depois do primeiro acesso;
   - o nome do cache inclui a versão (ex.: `pelada-v1`) e o cache antigo é limpo na ativação, para as atualizações chegarem.
 - No `index.html`: `<link rel="manifest">`, `<meta name="theme-color">`, `apple-touch-icon` e as metas `apple-mobile-web-app-*` para o iPhone, além do registro do service worker.
 
 ### 6.2 Hospedagem — GitHub Pages
 
-- Repositório público `pelada_app` no GitHub (conta `Leonardobarony`).
+- Repositório público `pelada` no GitHub (conta `Leonardobarony`).
 - GitHub Pages ativado na branch `main`, pasta raiz.
-- URL final: `https://leonardobarony.github.io/pelada_app/`.
+- URL final: `https://leonardobarony.github.io/pelada/`.
 - HTTPS automático, que é obrigatório para o service worker funcionar.
 - Para atualizar o app: fazer commit e push, e incrementar a versão do cache no `sw.js`.
 - Alternativa equivalente: Vercel, conectado ao mesmo repositório.
@@ -352,9 +387,8 @@ pelada_app/
 
 - Regra "não podem cair juntos" para pares de jogadores.
 - Registro dos resultados das partidas e ajuste automático das estrelas.
-- Outros organizadores com acesso de edição (a estrutura já permite: basta incluir o e-mail na policy).
-- Histórico de sorteios salvo no Supabase.
-- Edição do elenco offline, com sincronização posterior.
+- Outros organizadores com acesso de edição (a estrutura já permite: basta incluir o e-mail nas regras).
+- Histórico de sorteios salvo no Firestore.
 
 ---
 
@@ -362,7 +396,7 @@ pelada_app/
 
 - **O que é:** um PWA (HTML + manifest + service worker) para sortear times de futsal equilibrados por estrelas (1 a 5).
 - **Como usar no celular:** hospedado no GitHub Pages → "Adicionar à tela inicial" → vira um ícone de app e funciona offline.
-- **Elenco no Supabase:** cadastro manual pelo app, com nome, apelidos, estrelas (definidas uma vez), mensalista e ativo. Login por link mágico; RLS libera a edição só para o organizador. O app guarda uma cópia local, e o sorteio funciona sem internet.
+- **Elenco no Firebase (Firestore):** cadastro manual pelo app, com nome, apelidos, estrelas (definidas uma vez), mensalista e ativo. Login com conta Google, e as regras de segurança liberam leitura e edição só para o organizador. O plano gratuito **não pausa**. Com o cache offline do Firestore, o sorteio funciona sem internet, e edições feitas offline são sincronizadas depois.
 - **Avulsos:** quem não está cadastrado entra com **3 estrelas** e **não é salvo**. Na revisão dá para ligar o nome a um cadastrado (apelido) ou cadastrar a pessoa.
 - **Formato:** 2 goleiros fixos fora do sorteio; times de 4 jogadores de linha.
 - **Fluxo:** colar a lista do WhatsApp → marcar presença → **um clique sorteia tudo**.
