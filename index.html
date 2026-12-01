@@ -511,7 +511,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     h += `<div class="cartao">
       <label for="texto-lista">Cole a lista do WhatsApp</label>
       <textarea id="texto-lista" data-campo="texto" rows="6" placeholder="1 André&#10;2 Ismar&#10;9 🥅 Marcelo&#10;...">${esc(d.texto)}</textarea>
-      <button class="btn primario cheio" data-acao="ler-lista">Ler lista</button>
+      <div class="btn-linha"><button class="btn primario" data-acao="ler-lista">Ler lista</button><button class="btn" data-acao="limpar-lista">🗑️ Limpar</button></div>
     </div>`;
     if (!d.itens.length) { $('#aba-lista').innerHTML = h; return; }
     if (d.avisos.length) h += `<div class="aviso" id="aviso-repetidos">⚠️ Repetidos (contados uma vez só): ${esc(d.avisos.join(' · '))}</div>`;
@@ -519,7 +519,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     const linhaRevisao = item => `<li class="item">
       <div class="item-topo">
         <input type="text" data-campo="nome-item" data-uid="${item.uid}" value="${esc(item.nome)}" maxlength="${MAX_TEXTO}" aria-label="Nome">
-        <button class="mini ${item.goleiro ? 'on' : ''}" data-acao="alternar-goleiro" data-uid="${item.uid}" title="Goleiro">🥅</button>
+        <button class="mini ${item.goleiro ? 'on' : ''}" data-acao="alternar-goleiro" data-uid="${item.uid}" title="Alternar goleiro/linha" aria-label="Goleiro" aria-pressed="${item.goleiro}">${item.goleiro ? '🥅' : '👟'}</button>
         <button class="mini" data-acao="remover-item" data-uid="${item.uid}" title="Remover">✕</button>
       </div>
       <div class="item-info">${infoItem(item, repetidos)}</div>
@@ -682,7 +682,8 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     ['📋 Lista', [
       '**Cole a lista** do grupo do jeito que ela vem e toque em **Ler lista**.',
       'Só contam as linhas **numeradas**. Cabeçalho e lista da carne são ignorados.',
-      'Quem tem **🥅** na lista é goleiro e fica fora do sorteio.',
+      'Quem tem **🥅** na lista é goleiro e fica fora do sorteio. Na revisão, toque no **👟** de um jogador para torná-lo goleiro, ou no **🥅** para voltar a ser de linha.',
+      'Para começar do zero, toque em **🗑️ Limpar**: apaga a lista, a presença e o sorteio do dia.',
       'Confira os nomes: ✓ é cadastrado e **Avulso** é quem não está no elenco. Use **É apelido de…** quando o nome veio escrito diferente, ou **Cadastrar** para quem é novo.',
     ]],
     ['✅ Presença', [
@@ -956,6 +957,12 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
       if (!i.presente) return;
       i.prioridade = !prioridadeDe(i); // escolha manual
       salvarDia(); render();
+    },
+    'limpar-lista'() {
+      if (!confirm('Limpar a lista? Os nomes, a presença e o sorteio do dia serão apagados.')) return;
+      estado.dia = { ...diaVazio(), mostrarEstrelas: estado.dia.mostrarEstrelas };
+      salvarDia(); render();
+      toast('Lista limpa');
     },
     'limpar-presenca'() {
       if (!confirm('Desmarcar a presença de todos?')) return;
