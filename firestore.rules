@@ -1,21 +1,104 @@
 rules_version = '2';
+
+// ===============================================================
+// E-mail do admin
+// ===============================================================
+//
+// O repositório é público: este arquivo guarda só o marcador SEU_EMAIL@gmail.com.
+// O e-mail real vai apenas em firestore.local.rules (fora do git), gerado com
+//   sed "s/SEU_EMAIL@gmail.com/<e-mail>/" firestore.rules > firestore.local.rules
+// e é esse arquivo que o firebase.json publica.
+//
+// ===============================================================
+// Modelo de dados assumido
+// ===============================================================
+//
+// Coleção: jogadores
+// ID do documento: gerado automaticamente pelo Firestore
+// Campos (todos obrigatórios; nenhum outro é aceito):
+//   - nome: string (1 a 60 caracteres) - nome principal, exibido nos times
+//   - apelidos: list<string> (até 20 itens, cada um com 1 a 60 caracteres)
+//   - estrelas: int (1 a 5)
+//   - mensalista: bool - só pré-marca a prioridade na tela de presença
+//   - ativo: bool - jogadores nunca são apagados, só desativados
+//   - criadoEm: timestamp (serverTimestamp() na criação; imutável depois)
+//   - atualizadoEm: timestamp (serverTimestamp() em toda gravação)
+//
+// Acesso: só o(s) organizador(es) listado(s) em isAdmin() leem e gravam.
+// Ninguém apaga. Qualquer outro caminho do banco fica negado por padrão.
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{db}/documents {
-    // Troque pelo(s) e-mail(s) do(s) organizador(es) no console do Firebase.
+
+    // ---------- Funções auxiliares ----------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Admin por e-mail verificado (o login Google sempre entrega e-mail verificado;
+    // a exigência protege caso outro provedor seja ativado no futuro).
     function isAdmin() {
-      return request.auth != null
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
         && request.auth.token.email in ['SEU_EMAIL@gmail.com'];
     }
-    function jogadorValido() {
-      let d = request.resource.data;
-      return d.nome is string && d.nome.size() > 0
-        && d.estrelas is int && d.estrelas >= 1 && d.estrelas <= 5
-        && d.apelidos is list
-        && d.mensalista is bool && d.ativo is bool;
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
     }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function textoValido(s, maxLen) {
+      return s is string && s.size() > 0 && s.size() <= maxLen;
+    }
+
+    // As regras não têm laço: cada posição da lista é conferida explicitamente.
+    function apelidoValido(lista, i) {
+      return lista.size() <= i || textoValido(lista[i], 60);
+    }
+
+    function apelidosValidos(lista) {
+      return lista is list && lista.size() <= 20
+        && apelidoValido(lista, 0) && apelidoValido(lista, 1)
+        && apelidoValido(lista, 2) && apelidoValido(lista, 3)
+        && apelidoValido(lista, 4) && apelidoValido(lista, 5)
+        && apelidoValido(lista, 6) && apelidoValido(lista, 7)
+        && apelidoValido(lista, 8) && apelidoValido(lista, 9)
+        && apelidoValido(lista, 10) && apelidoValido(lista, 11)
+        && apelidoValido(lista, 12) && apelidoValido(lista, 13)
+        && apelidoValido(lista, 14) && apelidoValido(lista, 15)
+        && apelidoValido(lista, 16) && apelidoValido(lista, 17)
+        && apelidoValido(lista, 18) && apelidoValido(lista, 19);
+    }
+
+    // ---------- Validador do documento (usado na criação E na edição) ----------
+
+    function isValidJogador(d) {
+      let campos = ['nome', 'apelidos', 'estrelas', 'mensalista', 'ativo', 'criadoEm', 'atualizadoEm'];
+      return hasOnlyAllowedFields(campos) && hasRequiredFields(campos)
+        && textoValido(d.nome, 60)
+        && apelidosValidos(d.apelidos)
+        && d.estrelas is int && d.estrelas >= 1 && d.estrelas <= 5
+        && d.mensalista is bool
+        && d.ativo is bool
+        && d.criadoEm is timestamp
+        && d.atualizadoEm == request.time;
+    }
+
     match /jogadores/{id} {
       allow read: if isAdmin();
-      allow create, update: if isAdmin() && jogadorValido();
+      allow create: if isAdmin()
+        && isValidJogador(request.resource.data)
+        && request.resource.data.criadoEm == request.time;
+      allow update: if isAdmin()
+        && isValidJogador(request.resource.data)
+        && request.resource.data.criadoEm == resource.data.criadoEm;
       allow delete: if false;
     }
   }

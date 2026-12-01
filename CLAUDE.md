@@ -69,3 +69,16 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 ## Key test case
 
 The PRD §4.2.1 sample list should yield 2 goalkeepers (Marcelo, Joanito) and 13 field players. With all 13 present, the result is Team 1 and Team 2 with 4 each, Team 3 with 4, and Team 4 with 1 player + 3 from the losing team.
+
+## Workflow: after finishing changes
+
+Whenever a change is done, in this order:
+
+1. Run `node tests/run.js`. If the change touched the `logica` block, the new rule needs a test.
+2. Run `/code-review` on the diff (default level) and fix the real bugs it finds.
+3. Run `/simplify` on the changed code.
+4. If `firestore.rules` changed, audit it with the `firebase:firebase-security-rules-auditor` skill. Any rule edit goes through the `firebase:firestore-rules-author` subagent. Then regenerate `firestore.local.rules` and deploy the rules, only after the user confirms.
+5. If a screen changed, use the `run` skill to open the app and check it visually.
+6. To publish, use the project skill `/deploy` (`.claude/skills/deploy/`).
+
+Never commit, push or deploy unless the user asks.

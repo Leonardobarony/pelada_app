@@ -97,6 +97,61 @@ teste('normalização e reconhecimento por nome e apelido', () => {
   assert.equal(idx.get(L.normalizar('velho')), undefined, 'inativo não é reconhecido');
 });
 
+teste('elenco: índice separado para inativos', () => {
+  const elenco = [
+    { id: 'a', nome: 'Joanito', apelidos: ['Jojo'], ativo: false },
+    { id: 'b', nome: 'Ismar', apelidos: [], ativo: true },
+  ];
+  const ativos = L.indexarElenco(elenco);
+  const inativos = L.indexarElenco(elenco, { inativos: true });
+  assert.equal(ativos.has('joanito'), false);
+  assert.equal(inativos.get('jojo').id, 'a');
+  assert.equal(inativos.has('ismar'), false);
+});
+
+teste('repetidos: duas grafias do mesmo cadastrado entram uma vez só', () => {
+  const idx = L.indexarElenco([{ id: 'k', nome: 'Mbappé', apelidos: ['Mbbape'], ativo: true }]);
+  const itens = [{ uid: 1, nome: 'Mbappe' }, { uid: 2, nome: 'Ana' }, { uid: 3, nome: 'Mbbape' }, { uid: 4, nome: 'ana' }];
+  const r = L.separarRepetidos(itens, i => L.chaveJogador(i.nome, idx));
+  assert.deepEqual(js(r.unicos.map(i => i.uid)), [1, 2]);
+  assert.deepEqual(js(r.repetidos.map(x => [x.item.uid, x.de.uid])), [[3, 1], [4, 2]]);
+});
+
+teste('repetidos: fica a grafia marcada como presente, na posição da primeira', () => {
+  const idx = L.indexarElenco([{ id: 'k', nome: 'Mbappé', apelidos: ['Mbbape'], ativo: true }]);
+  const itens = [{ uid: 1, nome: 'Mbappe', presente: false }, { uid: 2, nome: 'Ana' }, { uid: 3, nome: 'Mbbape', presente: true }];
+  const r = L.separarRepetidos(itens, i => L.chaveJogador(i.nome, idx));
+  assert.deepEqual(js(r.unicos.map(i => i.uid)), [3, 2]);
+  assert.deepEqual(js(r.repetidos.map(x => [x.item.uid, x.de.uid])), [[1, 3]]);
+});
+
+teste('prioridade: null segue o mensalista; true/false é escolha manual', () => {
+  const mensalista = { mensalista: true }, comum = { mensalista: false };
+  assert.equal(L.prioridadeEfetiva({ presente: false, prioridade: true }, mensalista), false, 'ausente nunca tem prioridade');
+  assert.equal(L.prioridadeEfetiva({ presente: true, prioridade: null }, mensalista), true);
+  assert.equal(L.prioridadeEfetiva({ presente: true }, mensalista), true, 'campo ausente = null');
+  assert.equal(L.prioridadeEfetiva({ presente: true, prioridade: null }, comum), false);
+  assert.equal(L.prioridadeEfetiva({ presente: true, prioridade: null }, null), false, 'avulso começa sem prioridade');
+  assert.equal(L.prioridadeEfetiva({ presente: true, prioridade: false }, mensalista), false, 'desmarcada à mão');
+  assert.equal(L.prioridadeEfetiva({ presente: true, prioridade: true }, null), true, 'marcada à mão');
+});
+
+teste('assinatura do sorteio muda com presença, prioridade e estrelas', () => {
+  const j = { nome: 'Éder', estrelas: 4, mensalista: false };
+  const de = i => (i.nome === 'eder' ? j : null);
+  const itens = [{ nome: 'eder', presente: true }, { nome: 'Ana', presente: false }];
+  const base = L.assinaturaSorteio(itens, de);
+  assert.equal(L.assinaturaSorteio(js(itens), de), base, 'mesmo estado, mesma assinatura');
+  assert.notEqual(L.assinaturaSorteio([itens[0], { nome: 'Ana', presente: true }], de), base);
+  assert.notEqual(L.assinaturaSorteio(itens, i => (i.nome === 'eder' ? { ...j, estrelas: 5 } : null)), base);
+});
+
+teste('repetidos: nomes diferentes sem cadastro continuam separados', () => {
+  const r = L.separarRepetidos([{ nome: 'Ana' }, { nome: 'Bia' }], i => L.chaveJogador(i.nome, new Map()));
+  assert.equal(r.unicos.length, 2);
+  assert.equal(r.repetidos.length, 0);
+});
+
 function jogadores(spec) {
   // spec: [[quantidade, { presente, prioridade, estrelas? }], ...]
   const out = [];

@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(node -e 'let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{try{const j=JSON.parse(s);console.log((j.tool_input&&j.tool_input.file_path)||\"\")}catch(e){}})'); case \"$f\" in */index.html) out=$(cd \"$CLAUDE_PROJECT_DIR\" && node tests/run.js 2>&1) || { printf \"Testes falharam depois de editar index.html:\\n%s\\n\" \"$out\" >&2; exit 2; };; esac",
+            "timeout": 60,
+            "statusMessage": "Rodando tests/run.js"
+          }
+        ]
+      }
+    ]
+  }
+}

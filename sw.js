@@ -1,5 +1,5 @@
 // A cada deploy, incremente a versão (pelada-v1 → pelada-v2), senão os celulares continuam com o app antigo.
-const VERSAO = 'pelada-v2';
+const VERSAO = 'pelada-v3';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -12,8 +12,14 @@ const ARQUIVOS = [
   './icons/icon-512.png',
 ];
 
+// cache: 'reload' busca da rede e ignora o cache HTTP do navegador (o GitHub Pages manda guardar
+// por 10 min). Sem isso, a versão nova do cache podia nascer com o index.html antigo dentro.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(VERSAO)
+      .then(c => c.addAll(ARQUIVOS.map(url => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
