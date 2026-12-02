@@ -151,6 +151,14 @@ body.digitando .abas { display: none; }
 .crono span { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .crono.acabou span { color: var(--vermelho); animation: pisca 1s steps(2) infinite; }
 @keyframes pisca { 50% { opacity: .2; } }
+/* Alarme do fim do tempo: tela cheia piscando até alguém tocar (por cima de tudo, inclusive do modal). */
+#alarme { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  background: var(--vermelho); color: #fff; text-align: center; animation: alarme 1s steps(2) infinite; }
+#alarme[hidden] { display: none; }
+#alarme b { font-size: 64px; line-height: 1.1; }
+#alarme span { font-size: 20px; }
+#alarme .btn { font-size: 20px; padding: 16px 28px; background: #fff; color: var(--vermelho); border: 0; }
+@keyframes alarme { 50% { background: #7f1d1d; } }
 .moeda { font-size: 64px; text-align: center; line-height: 1.2; }
 .moeda.gira { animation: gira 1s ease-out; }
 @keyframes gira { from { transform: rotateY(0); } to { transform: rotateY(1800deg); } }
@@ -178,6 +186,7 @@ body.digitando .abas { display: none; }
 </nav>
 <div id="modal" hidden></div>
 <div id="toast" hidden></div>
+<div id="alarme" hidden data-acao="parar-alarme"><b>⏱️<br>TEMPO!</b><span>Fim da partida</span><button class="btn">🔕 Parar alarme</button></div>
 
 <script src="config.js"></script>
 
@@ -1181,27 +1190,87 @@ body.digitando .abas { display: none; }
   window.addEventListener('pageshow', atualizarTelaAcesa); // iPhone: volta do bfcache sem visibilitychange
 
   // ----- Cronômetro (7 min, opcional) -----
-  let somAlarme = null;
-  function alarme() {
+  // O som é gerado pelo navegador (sem arquivo, funciona offline). O iPhone só deixa tocar som depois
+  // de um toque do usuário: com um cronômetro correndo neste celular (o dono), qualquer toque libera
+  // (liberarSom no listener de clique e no "Iniciar"). Fora disso o áudio fica desligado (bateria, e
+  // não segura o áudio do celular).
+  let somAlarme = null, saidaAlarme = null;
+  const precisaDeSom = () => { const c = estado.dia.pelada?.cronometro; return Boolean(c && !c.avisou && !precisaAssumir()); };
+  // 'playback' faz o Safari (iOS 17+) tratar o som como mídia: toca mesmo com o iPhone no silencioso.
+  // Tem de valer antes de o áudio começar, dentro do toque.
+  const sessaoDeAudio = tipo => { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch (e) { /* sem suporte */ } };
+  function liberarSom() {
+    if (!precisaDeSom()) return;
     try {
-      [0, 0.4, 0.8, 1.2].forEach(t => {
-        const o = somAlarme.createOscillator(), g = somAlarme.createGain();
-        o.frequency.value = 880; g.gain.value = 0.3;
-        o.connect(g); g.connect(somAlarme.destination);
-        o.start(somAlarme.currentTime + t); o.stop(somAlarme.currentTime + t + 0.25);
-      });
+      sessaoDeAudio('playback');
+      if (!somAlarme) {
+        somAlarme = new (window.AudioContext || window.webkitAudioContext)();
+        saidaAlarme = somAlarme.createDynamicsCompressor(); // volume máximo sem distorcer
+        saidaAlarme.connect(somAlarme.destination);
+      }
+      if (somAlarme.state !== 'running') somAlarme.resume().catch(() => {});
     } catch (e) { /* sem áudio */ }
-    if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]); // o iPhone não vibra pelo navegador
-    toast('⏱️ Fim do tempo!', 6000);
+  }
+  // Sem cronômetro para avisar (e sem alarme tocando): desliga o áudio.
+  function desligarSom() {
+    if (!somAlarme || somAlarme.state !== 'running') return;
+    somAlarme.suspend().catch(() => {});
+    sessaoDeAudio('auto');
+  }
+  // Apito de juiz: tom agudo (~2,9 kHz) com o trinado da bolinha (vibrato rápido), em três apitos:
+  // curto, curto, longo. Com o áudio parado (iPhone voltando do segundo plano), não agenda nada: o
+  // relógio do áudio está congelado e os apitos tocariam todos juntos quando ele voltasse.
+  function apito() {
+    if (!somAlarme) return;
+    if (somAlarme.state !== 'running') { somAlarme.resume().catch(() => {}); return; }
+    try {
+      const ctx = somAlarme, t0 = ctx.currentTime + 0.05, saida = saidaAlarme;
+      for (const [ini, dur] of [[0, 0.35], [0.55, 0.35], [1.1, 1.1]]) {
+        const o = ctx.createOscillator(), trinado = ctx.createOscillator(), prof = ctx.createGain(), g = ctx.createGain();
+        o.type = 'triangle'; o.frequency.value = 2900;
+        trinado.frequency.value = 26; prof.gain.value = 220;
+        trinado.connect(prof); prof.connect(o.frequency);
+        const a = t0 + ini, z = a + dur;
+        g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(1, a + 0.02);
+        g.gain.setValueAtTime(1, z - 0.05); g.gain.linearRampToValueAtTime(0, z);
+        o.connect(g); g.connect(saida);
+        for (const x of [o, trinado]) { x.start(a); x.stop(z + 0.05); }
+      }
+    } catch (e) { /* sem áudio */ }
+  }
+  // Alarme insistente: apita a cada 4 s com o aviso em tela cheia até alguém tocar em "Parar alarme",
+  // o cronômetro parar ou a partida acabar. Para sozinho em 2 min (celular esquecido no banco).
+  const REPETE_ALARME = 4000, ALARME_MAXIMO = 2 * 60 * 1000;
+  let alarmeAtivo = null; // { fim: do cronômetro que tocou, repete, ate }
+  // mudo: o tempo acabou com o app fechado ou em segundo plano; mostra o TEMPO! sem apitar atrasado.
+  function tocarAlarme(fimCrono, mudo = false) {
+    pararAlarme();
+    const tocar = () => { apito(); if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 800]); }; // o iPhone não vibra pelo navegador
+    if (!mudo) tocar();
+    alarmeAtivo = { fim: fimCrono, repete: mudo ? null : setInterval(tocar, REPETE_ALARME), ate: Date.now() + ALARME_MAXIMO };
+    $('#alarme span').textContent = mudo ? `Fim da partida (às ${L.horaCurta(fimCrono)})` : 'Fim da partida';
+    $('#alarme').hidden = false;
+  }
+  function pararAlarme() {
+    if (!alarmeAtivo) return;
+    clearInterval(alarmeAtivo.repete);
+    alarmeAtivo = null;
+    $('#alarme').hidden = true;
   }
   setInterval(() => {
     const c = estado.dia.pelada && estado.dia.pelada.cronometro;
+    // Cronômetro parado ou reiniciado, partida encerrada, outro celular assumiu ou passou do limite.
+    if (alarmeAtivo && (c?.fim !== alarmeAtivo.fim || precisaAssumir() || Date.now() > alarmeAtivo.ate)) pararAlarme();
+    if (!alarmeAtivo && !precisaDeSom()) desligarSom();
     if (!c) return;
     const resta = Math.max(0, c.fim - Date.now());
     const el = $('#crono');
     if (el) el.textContent = mmss(resta);
     if (resta === 0 && !c.avisou && !precisaAssumir()) { // quem só acompanha não toca o alarme
-      c.avisou = true; salvarDia(); alarme();
+      c.avisou = true; salvarDia();
+      // App reaberto muito depois do fim (estava fechado ou em segundo plano): mostra, sem apitar atrasado.
+      tocarAlarme(c.fim, Date.now() - c.fim > 60000);
+      toast('⏱️ Fim do tempo!', 6000);
       if (el) el.parentElement.classList.add('acabou');
     }
   }, 500);
@@ -1292,7 +1361,7 @@ body.digitando .abas { display: none; }
       'Desmarque quem do time que perdeu **foi embora**. O app mostra quem completa o time incompleto e quem sobra.',
       '**➕ Chegou alguém** coloca quem chegou no time incompleto da fila.',
       '**↩️ Desfazer** volta a última ação, se algo foi marcado errado.',
-      'O **⏱️ cronômetro** de 7 minutos é opcional e toca um alarme no fim (no iPhone, só com o som ligado).',
+      'O **⏱️ cronômetro** de 7 minutos é opcional. No fim, o app **apita** e mostra **TEMPO!** na tela inteira até alguém tocar em **🔕 Parar alarme**. O volume é o de mídia (o mesmo dos vídeos): deixe alto. No iPhone com iOS 17 ou mais novo, toca mesmo no silencioso; em versões antigas, só com o som ligado.',
       'Com a pelada em andamento, a **tela fica acesa** enquanto o app estiver aberto (no iPhone instalado na tela inicial, precisa do iOS 18.4 ou mais novo).',
       '**🏁 Encerrar pelada** salva o histórico do dia. A página ao vivo atualiza a cada passo, e **📋 Copiar para WhatsApp** fica como plano B.',
     ]],
@@ -1686,9 +1755,8 @@ body.digitando .abas { display: none; }
       const p = estado.dia.pelada;
       if (p.cronometro) p.cronometro = null;
       else {
-        // O áudio só toca se for liberado num toque do usuário (iPhone): libera agora para o alarme.
-        try { somAlarme = somAlarme || new (window.AudioContext || window.webkitAudioContext)(); somAlarme.resume(); } catch (e) { /* sem áudio */ }
         p.cronometro = { fim: Date.now() + DURACAO_PARTIDA, avisou: false };
+        liberarSom(); // ainda dentro do toque: o iPhone libera o som para o alarme
       }
       salvarDia(); agendarEnvio(true); render(); // quem acompanha vê o cronômetro na hora
     },
@@ -1696,6 +1764,7 @@ body.digitando .abas { display: none; }
   const acoes = {
     ...acoesDoDia,
     aba(b) { estado.aba = b.dataset.aba; window.scrollTo(0, 0); render(); },
+    'parar-alarme'() { pararAlarme(); },
     'apelido-de'(b) { abrirModal({ tipo: 'apelido', uid: b.dataset.uid, busca: '' }); },
     'ligar-apelido'(b) {
       const item = itemPorUid(estado.modal.uid);
@@ -1806,6 +1875,7 @@ body.digitando .abas { display: none; }
   };
 
   document.addEventListener('click', e => {
+    liberarSom(); // com cronômetro correndo: o alarme só toca se o áudio foi liberado num toque (iPhone)
     if (e.target.id === 'modal') { fecharModal(); return; }
     const b = e.target.closest('[data-acao]');
     if (b && !b.disabled) executar(b.dataset.acao, b);

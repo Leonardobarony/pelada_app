@@ -256,7 +256,7 @@ Time 4: ...
 - Uma **confirmação rápida** mostra os jogadores do time que perdeu, todos já marcados; desmarca-se só quem foi embora. Em seguida, o app mostra quem completou o time e quem sobrou, com os botões **Confirmar** e **Sortear de novo**.
 - **"+ Chegou alguém":** adiciona um jogador atrasado direto ao time incompleto. Se esse time ficar completo, ele vai para a fila normalmente.
 - **"Desfazer última partida":** volta ao estado anterior, para o caso de o resultado ter sido marcado errado.
-- **Cronômetro de 7 minutos** (opcional), com aviso sonoro ou de vibração no fim.
+- **Cronômetro de 7 minutos** (opcional). No fim, só no celular que controla a pelada: **apito de juiz** (curto, curto, longo, gerado pelo navegador, sem arquivo) repetido a cada 4 s, vibração no Android e **"⏱️ TEMPO!" em tela cheia piscando** até alguém tocar em "Parar alarme". Para sozinho se o cronômetro parar, a partida acabar, outro celular assumir ou depois de 2 min. No iPhone com iOS 17+, toca mesmo no silencioso (`navigator.audioSession` como mídia); antes disso, só com o som ligado. Se o app for reaberto mais de 1 min depois do fim, mostra o "TEMPO!" (com a hora do fim) sem apitar atrasado. O áudio só fica ligado com um cronômetro correndo no celular que controla.
 - **Tela acesa:** com a pelada em andamento e o app aberto, a tela não apaga sozinha (Wake Lock do navegador, como num vídeo). Vale para quem controla e para quem acompanha; ao encerrar, volta ao normal. Onde o navegador não suporta (iPhone com o app instalado antes do iOS 18.4), a tela segue o bloqueio automático do celular.
 
 **Estado da pelada:**
@@ -500,7 +500,7 @@ app "Sorteio da Pelada" (PWA em HTML/CSS/JS puro + Firebase).
      mostra quem completou e quem sobrou, botões [Confirmar] [Sortear de novo].
    - "+ Chegou alguém": adiciona atrasado ao time incompleto.
    - "Desfazer última partida": snapshot por partida.
-   - Cronômetro opcional de 7 min com vibração no fim.
+   - Cronômetro opcional de 7 min com apito de juiz repetido e "TEMPO!" em tela cheia no fim (ver 4.7).
    - Estado completo da pelada em localStorage (try/catch), sobrevive a
      fechar o app.
 
