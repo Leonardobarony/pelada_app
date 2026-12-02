@@ -22,7 +22,7 @@ O app tem 5 abas no rodapé:
 1. **👥 Elenco**: cadastro dos jogadores fixos, com nome, apelidos, estrelas (1 a 5), mensalista e ativo. Exige login com Google de um organizador. O **Cadastro rápido** monta o elenco inteiro colando uma lista de nomes.
 2. **📋 Lista**: cole a lista do grupo do jeito que ela vem. O app lê só as linhas numeradas, tira emojis e numeração, reconhece os nomes e apelidos do elenco (sem diferenciar acentos nem maiúsculas) e separa os goleiros pelo emoji 🥅. Dá para corrigir nomes, ligar um nome a um jogador ("É apelido de…") ou cadastrar quem é novo.
 3. **✅ Presença**: marque **Chegou** em quem já está na quadra. A **⭐ prioridade** vem marcada para mensalistas e pode ser mudada na hora.
-4. **🎲 Resultado**: um toque sorteia todos os times, e outro copia o texto para o WhatsApp.
+4. **🎲 Resultado / ⚽ Partida**: um toque sorteia todos os times. Em **▶️ Começar pelada** a aba vira **Partida**: em quadra, a fila, **🏁 Fim da partida** (venceu ou empate 🎲), **➕ Chegou alguém**, **↩️ Desfazer**, cronômetro de 7 minutos e **🏁 Encerrar pelada**, que salva o histórico do dia. Copiar para o WhatsApp fica como plano B.
 5. **❓ Ajuda**: três seções para os jogadores: **Como usar**, **Regras do Sorteio** e **Instalar** (com o botão que copia a mensagem para o grupo).
 
 ### Regras do sorteio
@@ -31,16 +31,21 @@ O app tem 5 abas no rodapé:
 - **Faixas de prioridade**: (1) presentes com ⭐, (2) presentes sem ⭐, (3) quem não chegou (atrasado). Mensalista atrasado perde a prioridade.
 - **Time 1 e Time 2** (os 8 que começam) saem das primeiras faixas. Os times de fora seguem a ordem das faixas, em blocos de 4.
 - **Equilíbrio**: o app faz cerca de 5.000 sorteios aleatórios e fica com o de menor diferença entre as somas de estrelas, desempatando pela distribuição parecida das estrelas. **O equilíbrio nunca passa por cima da prioridade.**
-- Com menos de 8 presentes, o app não sorteia. Se o último time ficar incompleto, aparece "+ N do time que perder 🎲" (completa na tampinha).
+- Com menos de 8 presentes, o app não sorteia. Se o último time ficar incompleto, aparece "+ N do time que perder", e o app completa esse time na partida.
+- **Durante a pelada**: quem ganha fica, sem limite. Quem perde sai; no empate, o app sorteia quem sai. O time que saiu completa o time incompleto, com preferência para quem sobrou menos vezes no dia e, entre esses, pelo equilíbrio de estrelas. Quem sobra vira o novo time incompleto no fim da fila.
 - **Avulsos** (quem não está no elenco) entram com 3 estrelas e não são salvos.
 - A mesma pessoa escrita de dois jeitos na lista conta uma vez só.
+
+### Página ao vivo
+
+O grupo acompanha os times em `ao-vivo.html?p=<código>`, uma página pública e só de leitura que atualiza sozinha a cada partida. O código é fixo (fica em `config.js`), então o link é mandado uma vez no grupo. A página mostra só nomes e times: nunca estrelas, prioridade ou mensalista.
 
 A especificação completa, com todas as decisões, está em [`sorteio-pelada.md`](sorteio-pelada.md).
 
 ## Como funciona
 
 - **HTML, CSS e JavaScript puros**, sem framework nem build. O app inteiro fica em [`index.html`](index.html).
-- **Firebase**: o elenco fica no **Cloud Firestore** e o login é com **Google** (Firebase Authentication). O SDK do Firebase (10.14.1) fica copiado em `vendor/firebase/`, sem CDN, para funcionar offline.
+- **Firebase**: o elenco fica no **Cloud Firestore** (coleção `jogadores`, além de `aoVivo` para a página ao vivo e `peladas` para o histórico) e o login é com **Google** (Firebase Authentication). O SDK do Firebase (10.14.1) fica copiado em `vendor/firebase/`, sem CDN, para funcionar offline.
 - **Offline**: o service worker ([`sw.js`](sw.js)) guarda o app no celular, e o cache do próprio Firestore guarda o elenco. Edições feitas sem internet ficam na fila e são enviadas quando o sinal volta. O estado do dia (lista, presença e resultado) fica só no celular.
 - **Hospedagem**: GitHub Pages, servindo a raiz da branch `main`.
 
@@ -48,6 +53,7 @@ A especificação completa, com todas as decisões, está em [`sorteio-pelada.md
 
 ```
 index.html          app completo (CSS + lógica pura testável + interface)
+ao-vivo.html        página ao vivo, pública e só de leitura
 sw.js               service worker (cache do app; a versão sobe a cada deploy)
 manifest.json       dados do PWA (nome, ícones, cores)
 config.js           configuração pública do Firebase (projeto pelada-7bd1e)

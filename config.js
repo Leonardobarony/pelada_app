@@ -11,4 +11,7 @@ window.PELADA_CONFIG = {
     messagingSenderId: '847151404993',
     appId: '1:847151404993:web:d9455388dcce0ee1464140',
   },
+  // Código fixo da página ao vivo (ao-vivo.html?p=<código>). É o mesmo em todos os celulares de
+  // organizador; trocar o código muda o link que está no grupo.
+  aoVivo: { codigo: 'sxwrfmkk4d' },
 };

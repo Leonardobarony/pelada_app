@@ -1,7 +1,7 @@
 # PRD — Sorteio da Pelada
 
-**Status:** planejamento concluído, todas as decisões fechadas, pronto para implementar
-**Última atualização:** 01/12/2026
+**Status:** v1 em teste com o grupo; v1.1 (partidas + página ao vivo) planejada
+**Última atualização:** 02/12/2026 (v1.1)
 **Formato de entrega:** HTML (HTML + CSS + JavaScript puro) como **PWA**, hospedado no **GitHub Pages**, com o elenco no **Firebase (Firestore)**, instalável na tela inicial do celular e com o sorteio funcionando offline
 
 ---
@@ -186,9 +186,7 @@ Ou seja, um não mensalista **nunca entra na frente** de um mensalista presente.
 
 **Validações:**
 - Se houver menos de 8 jogadores de linha presentes, o app avisa ("faltam X para começar") e **não sorteia**.
-- Se o total de jogadores de fora não for múltiplo de 4, o último time fica incompleto e será **completado com jogadores do time que perder** a partida anterior.
-  - A escolha de quem completa é feita **na tampinha, fora do app**.
-  - O app só mostra o aviso, por exemplo: `Time 5 (1 jogador) + 3 do time que perder 🎲`.
+- Se o total de jogadores de fora não for múltiplo de 4, o último time fica incompleto e será **completado pelo app com jogadores do time que perder** a partida (ver 4.7).
 
 **Re-sortear:** o botão "Sortear de novo" gera outra combinação, também equilibrada.
 
@@ -223,6 +221,62 @@ Time 3: ...
 Time 4: ...
 ```
 
+- **A partir da v1.1:** o WhatsApp vira **plano B**. O canal principal passa a ser a **página ao vivo** (ver 4.8), e o texto copiado inclui o link dela.
+
+### 4.7 Fluxo de partidas (rodízio durante a pelada)
+
+**Contexto:** a pelada dura **1h30**, com partidas de **7 minutos**, o que dá cerca de 12 partidas. Quando o total de jogadores de linha não é múltiplo de 4 (ex.: 13), sempre existe **um time incompleto no fim da fila**, e ele é completado a cada partida com jogadores do time que perdeu.
+
+**Regras:**
+
+| # | Regra |
+|---|---|
+| P1 | **Quem ganha fica na quadra**, sem limite de vitórias seguidas |
+| P2 | **Quem perde sai.** Em caso de **empate**, o app faz um **sorteio aleatório (50/50)** entre os dois times para definir quem é o "perdedor" |
+| P3 | O time que perdeu (na partida ou no sorteio do empate) **completa o time incompleto** da fila com os jogadores que faltam |
+| P4 | Quem é escolhido para completar segue o **equilíbrio de estrelas**: a soma do time completado deve ficar o mais próxima possível da **média da soma dos outros times completos** |
+| P5 | **Rodízio de quem sobra:** entre os jogadores do time que perdeu, quem **sobrou menos vezes no dia** tem prioridade para completar o time. O equilíbrio de estrelas decide entre os que estão empatados nesse critério. Isso evita que a mesma pessoa sobre toda rodada |
+| P6 | Quem sobra do time que perdeu **vira o novo time incompleto no fim da fila** |
+| P7 | O **próximo time da fila** entra contra o vencedor |
+| P8 | Se não existe time incompleto (total múltiplo de 4), o time que perdeu vai **inteiro para o fim da fila** |
+
+**Exemplo da sequência (13 jogadores de linha):**
+
+| Partida | Em quadra | Resultado | O app faz | Fila depois |
+|---|---|---|---|---|
+| 1 | T1 × T2 | T1 vence | 3 do T2 completam o T4; 1 sobra e forma o T5 (1 jogador) | T3, T4, T5(1) |
+| 2 | T1 × T3 | T3 vence | 3 do T1 completam o T5; 1 sobra e forma o T6 (1 jogador) | T4, T5, T6(1) |
+| 3 | T3 × T4 | Empate → 🎲 T4 perde | 3 do T4 completam o T6; 1 sobra e forma o T7 (1 jogador) | T5, T6, T7(1) |
+
+**Tela "Partida"** (substitui a tela de Resultado depois do sorteio inicial):
+- No topo: **Em quadra: T1 × T3**, com o número de vitórias seguidas de cada time.
+- No meio: a **fila** com os próximos times; o time incompleto fica marcado, por exemplo `T5 (1/4)`.
+- Embaixo: um botão grande, **"Fim da partida"**, que abre as opções **Venceu T1**, **Venceu T3** e **Empate 🎲**.
+- No caso de empate, aparece uma animação curta de moeda e a mensagem "Sorteio: T3 sai".
+- Uma **confirmação rápida** mostra os jogadores do time que perdeu, todos já marcados; desmarca-se só quem foi embora. Em seguida, o app mostra quem completou o time e quem sobrou, com os botões **Confirmar** e **Sortear de novo**.
+- **"+ Chegou alguém":** adiciona um jogador atrasado direto ao time incompleto. Se esse time ficar completo, ele vai para a fila normalmente.
+- **"Desfazer última partida":** volta ao estado anterior, para o caso de o resultado ter sido marcado errado.
+- **Cronômetro de 7 minutos** (opcional), com aviso sonoro ou de vibração no fim.
+
+**Estado da pelada:**
+- Fica salvo **no celular** em `localStorage`, como fonte principal e para funcionar offline. Inclui os times, a fila, quem está em quadra, as vitórias seguidas, a contagem de sobras de cada jogador e o histórico de partidas, com um snapshot por partida para o desfazer.
+- Uma cópia **sem estrelas** é publicada no Firestore para a página ao vivo (ver 4.8).
+
+### 4.8 Página ao vivo (substitui o envio pelo WhatsApp)
+
+- **Link fixo:** `leonardobarony.github.io/pelada/ao-vivo.html?p=<código>`, em que o código é fixo e difícil de adivinhar (ex.: `k7x2p`). O link é enviado **uma vez** no grupo e pode ficar fixado lá.
+- **Somente leitura, sem login.** A página mostra:
+  - a data e o status da pelada (aguardando sorteio, em andamento ou encerrada);
+  - os **goleiros**;
+  - os times **em quadra**, em destaque;
+  - a **fila**, com os próximos times na ordem de entrada e o time incompleto marcado;
+  - as **vitórias do dia** de cada time (opcional);
+  - "**Atualizado às HH:MM**", para ninguém confundir informação velha com atual.
+- **Atualização em tempo real:** a página usa `onSnapshot` do Firestore, então a tela de todo mundo muda em 1 ou 2 segundos depois que o organizador toca em "Fim da partida".
+- **Privacidade:** a página **nunca recebe estrelas, prioridade nem a marcação de mensalista**, apenas nomes e times.
+- **Sem sinal na quadra:** as atualizações ficam guardadas no celular do organizador e são enviadas quando a internet voltar. Enquanto isso, a página mostra o horário da última atualização recebida.
+- **Mesmo visual** do app (tema escuro, mobile-first), com a barra fixa corrigida (ver `fix-menu-inferior.md`).
+
 ---
 
 ## 5. Telas
@@ -231,7 +285,9 @@ Time 4: ...
 1. **Elenco**: cadastro e edição de jogadores (estrelas, apelidos, mensalista, ativo), com o "Cadastro rápido" para a primeira carga.
 2. **Lista do dia**: colar o texto do WhatsApp e revisar o reconhecimento dos nomes.
 3. **Presença**: marcar quem chegou.
-4. **Resultado**: os times, o botão para re-sortear e o botão para copiar para o WhatsApp.
+4. **Resultado**: o sorteio inicial, com o botão para re-sortear.
+5. **Partida**: em quadra, a fila, o botão "Fim da partida", "+ Chegou alguém", "Desfazer" e o cronômetro. O botão de copiar para o WhatsApp fica como plano B.
+6. **Ao vivo** (`ao-vivo.html`): página pública, só de leitura, para o grupo.
 
 Navegação por abas no rodapé, pensada para celular.
 
@@ -291,6 +347,16 @@ service cloud.firestore {
       allow create, update: if isAdmin() && jogadorValido();
       allow delete: if false;
     }
+    // página ao vivo: leitura pública, escrita só do organizador
+    // (o documento NUNCA contém estrelas)
+    match /aoVivo/{codigo} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    // histórico das peladas (privado)
+    match /peladas/{data} {
+      allow read, write: if isAdmin();
+    }
   }
 }
 ```
@@ -322,7 +388,7 @@ service cloud.firestore {
 Arquivos do projeto:
 
 ```
-pelada_app/
+pelada/
 ├── index.html        # app completo
 ├── manifest.json     # nome, ícone, cores, modo tela cheia
 ├── sw.js             # service worker (cache para funcionar offline)
@@ -350,9 +416,9 @@ pelada_app/
 
 ### 6.2 Hospedagem — GitHub Pages
 
-- Repositório público `pelada_app` no GitHub (conta `Leonardobarony`).
+- Repositório público `pelada` no GitHub (conta `Leonardobarony`).
 - GitHub Pages ativado na branch `main`, pasta raiz.
-- URL final: `https://leonardobarony.github.io/pelada_app/`.
+- URL final: `https://leonardobarony.github.io/pelada/`.
 - HTTPS automático, que é obrigatório para o service worker funcionar.
 - Para atualizar o app: fazer commit e push, e incrementar a versão do cache no `sw.js`.
 - Alternativa equivalente: Vercel, conectado ao mesmo repositório.
@@ -374,21 +440,84 @@ pelada_app/
 
 | # | Questão | Padrão proposto |
 |---|---------|-----------------|
-| 1 | O último time incompleto completa com quem perdeu ou só fica sinalizado? | ✅ **Decidido:** completa com quem perdeu a partida anterior; a escolha é feita **na tampinha, fora do app**. O app só mostra o aviso |
+| 1 | Como o time incompleto é completado? | ✅ **Decidido (v1.1):** **pelo app**, com jogadores do time que perdeu, por equilíbrio de estrelas e rodízio de sobra (ver 4.7). A tampinha não é mais usada |
 | 2 | Os goleiros aparecem na lista do WhatsApp? | ✅ **Decidido:** sim, com o **emoji 🥅** para identificar. O app reconhece o emoji e deixa o goleiro fora do sorteio |
 | 3 | Quando há mais candidatos da mesma faixa do que vagas, quem fica de fora? | ✅ **Decidido:** escolhido pelo **equilíbrio das estrelas** |
 | ~~4~~ | ~~Um mensalista atrasado passa na frente de um não mensalista presente?~~ | ✅ **Decidido:** não. A prioridade só vale para quem está presente |
 | ~~5~~ | ~~Entre os atrasados, os mensalistas vêm antes?~~ | ✅ **Decidido:** não. Mensalista atrasado é tratado como atrasado comum, sem prioridade |
 | 6 | O selo de prioridade aparece no resultado e no WhatsApp? | ✅ **Decidido:** não. A prioridade é marcada **na tela de presença, na hora do sorteio**, junto com o "chegou" |
+| 7 | Quem ganha fica sempre, ou existe limite de vitórias? | ✅ **Decidido:** **quem ganha fica**, sem limite |
+| 8 | Em caso de empate, quem sai? | ✅ **Decidido:** o app faz um **sorteio aleatório** entre os dois times, e quem perder o sorteio é tratado como perdedor |
+| 9 | Como os times são divulgados durante a pelada? | ✅ **Decidido:** pela **página ao vivo**; o WhatsApp fica como plano B |
+| 10 | Existe rodízio de quem sobra do time que perdeu? | ✅ **Decidido:** sim. Quem sobrou **menos vezes no dia** tem prioridade para completar o time, e o equilíbrio de estrelas desempata. Assim, ninguém fica de fora sempre |
 
 **Todas as decisões estão fechadas. O PRD está pronto para a implementação.**
 
 ## 8. Fora do escopo (possível versão 2)
 
 - Regra "não podem cair juntos" para pares de jogadores.
-- Registro dos resultados das partidas e ajuste automático das estrelas.
+- Ajuste automático das estrelas com base nas vitórias e derrotas registradas.
+- Ranking e estatísticas da temporada (vitórias por jogador, partidas jogadas).
 - Outros organizadores com acesso de edição (a estrutura já permite: basta incluir o e-mail nas regras).
 - Histórico de sorteios salvo no Firestore.
+
+---
+
+## 9. Prompt para o Claude Code — v1.1 (partidas + página ao vivo)
+
+```
+Leia o sorteio-pelada.md (seções 4.7, 4.8, 6.0 e 7) e implemente a v1.1 do
+app "Sorteio da Pelada" (PWA em HTML/CSS/JS puro + Firebase).
+
+1. TELA "PARTIDA" (após o sorteio inicial)
+   - Em quadra (2 times), fila de próximos (time incompleto marcado "1/4"),
+     vitórias seguidas por time.
+   - Botão "Fim da partida" → [Venceu A] [Venceu B] [Empate 🎲].
+   - Empate: sorteio 50/50 com animação curta de moeda; quem perde sai.
+   - Regras: quem ganha fica (sem limite). Quem perde sai.
+     Se houver time incompleto na fila: completar com jogadores do perdedor.
+       * prioridade a quem sobrou MENOS vezes no dia (rodízio);
+       * entre empatados, escolher a combinação cuja soma de estrelas do
+         time completado fique mais próxima da média dos times completos
+         (desempate aleatório);
+       * quem sobra vira o novo time incompleto no FIM da fila
+         (incrementar o contador de "sobras" dessa pessoa).
+     Se não houver incompleto: perdedor vai inteiro para o fim da fila.
+     O próximo da fila entra contra o vencedor.
+   - Confirmação: lista do perdedor pré-marcada (desmarcar quem foi embora),
+     mostra quem completou e quem sobrou, botões [Confirmar] [Sortear de novo].
+   - "+ Chegou alguém": adiciona atrasado ao time incompleto.
+   - "Desfazer última partida": snapshot por partida.
+   - Cronômetro opcional de 7 min com vibração no fim.
+   - Estado completo da pelada em localStorage (try/catch), sobrevive a
+     fechar o app.
+
+2. PÁGINA AO VIVO (ao-vivo.html?p=<codigo>)
+   - Pública, só leitura, sem login. Lê aoVivo/{codigo} com onSnapshot.
+   - Mostra: data/status, goleiros, em quadra (destaque), fila (incompleto
+     marcado), vitórias do dia, "Atualizado às HH:MM".
+   - O app publica nesse documento a cada mudança (sorteio inicial, fim de
+     partida, chegou alguém, desfazer). NUNCA publicar estrelas, prioridade
+     ou mensalista — só nomes e estrutura dos times.
+   - Offline: usar o cache/fila de escrita nativa do Firestore.
+   - Mesmo tema escuro do app e barra inferior fixa (ver fix-menu-inferior.md).
+
+3. FIRESTORE
+   - Atualizar firestore.rules: aoVivo/{codigo} read: true, write: isAdmin();
+     peladas/{data} read/write: isAdmin(). Manter regras de jogadores.
+   - Ao encerrar a pelada, salvar o histórico em peladas/{yyyy-mm-dd}.
+
+4. WHATSAPP
+   - Manter "Copiar para WhatsApp" como plano B, incluindo o link ao vivo.
+
+5. Atualizar a versão do cache no sw.js e incluir ao-vivo.html no cache.
+
+NÃO alterar: parser da lista, regras de prioridade/presença do sorteio
+inicial, cadastro do elenco.
+
+Ao final: liste os arquivos alterados e um roteiro de teste simulando
+13 jogadores de linha e 5 partidas (incluindo 1 empate e 1 desfazer).
+```
 
 ---
 
@@ -406,5 +535,6 @@ pelada_app/
 - **Saída:** cards dos times + texto pronto para o WhatsApp, com as estrelas ocultas por padrão.
 - **Goleiros:** identificados pelo 🥅 na lista do WhatsApp e mantidos fora do sorteio.
 - **Leitura da lista:** só valem as linhas numeradas com nome. O app ignora cabeçalho, vagas vazias, emojis e a lista da carne, e compara nomes sem diferenciar acentos nem maiúsculas. O exemplo real e o caso de teste estão na seção 4.2.1.
-- **Time incompleto:** completado com jogadores do time que perder, escolhidos na tampinha, fora do app.
-- **Próximo passo:** implementar (todas as decisões estão fechadas).
+- **Partidas (v1.1):** quem ganha fica, e em caso de empate o app sorteia quem sai. O time que perdeu completa automaticamente o time incompleto, por equilíbrio de estrelas e rodízio de quem sobra, e quem sobra vira o novo time incompleto no fim da fila. Um toque por partida, com opção de desfazer.
+- **Página ao vivo (v1.1):** um link fixo e público, só de leitura, que atualiza em tempo real via Firestore, sem estrelas. Substitui o envio dos times pelo WhatsApp.
+- **Próximo passo:** implementar a v1.1 com o prompt da seção 9. Todas as decisões estão fechadas.

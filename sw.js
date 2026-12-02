@@ -1,8 +1,9 @@
 // A cada deploy, incremente a versão (pelada-v1 → pelada-v2), senão os celulares continuam com o app antigo.
-const VERSAO = 'pelada-v7';
+const VERSAO = 'pelada-v8';
 const ARQUIVOS = [
   './',
   './index.html',
+  './ao-vivo.html',
   './manifest.json',
   './config.js',
   './vendor/firebase/firebase-app.js',

@@ -145,6 +145,18 @@ body.digitando .abas { display: none; }
 .segmentos { display: flex; gap: 6px; margin-bottom: 12px; }
 .segmentos .btn { flex: 1; min-height: 44px; padding: 6px; font-size: 14px; }
 .vazio { text-align: center; color: var(--suave); padding: 40px 16px; }
+.placar { text-align: center; font-size: 20px; font-weight: 800; margin: 4px 0 10px; }
+.crono { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 4px 0 8px; }
+.crono span { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.crono.acabou span { color: var(--vermelho); animation: pisca 1s steps(2) infinite; }
+@keyframes pisca { 50% { opacity: .2; } }
+.moeda { font-size: 64px; text-align: center; line-height: 1.2; }
+.moeda.gira { animation: gira 1s ease-out; }
+@keyframes gira { from { transform: rotateY(0); } to { transform: rotateY(1800deg); } }
+.revela { animation: revela .3s 1s both; }
+@keyframes revela { from { opacity: 0; } to { opacity: 1; } }
+.vivo { font-size: 13px; color: var(--suave); margin: 14px 4px; }
+.partidas-lista { margin: 0; padding-left: 20px; color: var(--suave); font-size: 14px; }
 </style>
 </head>
 <body>
@@ -266,6 +278,9 @@ body.digitando .abas { display: none; }
     }));
   }
 
+  // Gerador com semente: a mesma semente repete a mesma escolha (testes e a confirmação de fim de partida).
+  function rngSemente(s) { return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
+
   function embaralhar(arr, rng) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -350,26 +365,184 @@ body.digitando .abas { display: none; }
     return { times };
   }
 
+  // ---------- Partidas (PRD §4.7) ----------
+  // pelada: { inicio, fim?, status: 'andamento'|'encerrada', times: [{ numero, jogadores: [{ nome, estrelas, atrasado? }] }],
+  //   quadra: [numero, numero], fila: [numero...] (o último pode estar incompleto), vitorias: { numero: seguidas },
+  //   sobras: { nome: vezes }, partidas: [...], proximo, cronometro, desfazer: [estado anterior...] }
+  const copia = x => JSON.parse(JSON.stringify(x));
+  const nomes = js => js.map(j => j.nome);
+  const timeDe = (p, n) => p.times.find(t => t.numero === n);
+
+  function iniciarPelada(times, agora) {
+    const ts = times.map(t => ({ numero: t.numero, jogadores: t.jogadores.map(j => ({ nome: j.nome, estrelas: j.estrelas, atrasado: !!j.atrasado })) }));
+    return {
+      inicio: agora, status: 'andamento', times: ts,
+      quadra: ts.slice(0, 2).map(t => t.numero), fila: ts.slice(2).map(t => t.numero),
+      vitorias: {}, sobras: {}, partidas: [], proximo: ts.length + 1, cronometro: null, desfazer: [],
+    };
+  }
+
+  // Normalmente o incompleto é o último da fila (P6). Se alguém foi embora, ele pode ter chegado à
+  // quadra: em quadra vem primeiro, depois a fila de trás para a frente.
+  function incompleto(p, exceto = null) {
+    return [...p.quadra, ...p.fila.slice().reverse()].map(n => timeDe(p, n))
+      .find(t => t !== exceto && t.jogadores.length < TAM_TIME) || null;
+  }
+
+  function combinacoes(arr, k) {
+    if (k === 0) return [[]];
+    if (arr.length < k) return [];
+    const [x, ...resto] = arr;
+    return [...combinacoes(resto, k - 1).map(c => [x, ...c]), ...combinacoes(resto, k)];
+  }
+
+  // P4/P5: quem sobrou menos vezes completa primeiro; dentro do mesmo número de sobras, a soma do
+  // time completado fica o mais perto possível de alvo (média dos times completos). Empate: aleatório.
+  function escolherCompletar(disponiveis, faltam, base, alvo, sobras, rng) {
+    if (disponiveis.length <= faltam) return { completam: disponiveis.slice(), sobram: [], alternativas: false };
+    const vezes = j => sobras[j.nome] || 0;
+    const ord = embaralhar(disponiveis, rng).sort((a, b) => vezes(a) - vezes(b));
+    const corte = vezes(ord[faltam - 1]);
+    const fixos = ord.filter(j => vezes(j) < corte);
+    const pool = ord.filter(j => vezes(j) === corte);
+    let melhor = null, dist = Infinity, empatadas = 0;
+    for (const c of combinacoes(pool, faltam - fixos.length)) {
+      const d = alvo == null ? 0 : Math.abs(soma(base) + soma(fixos) + soma(c) - alvo);
+      if (d < dist - 1e-9) { melhor = c; dist = d; empatadas = 1; } else if (d < dist + 1e-9) empatadas++;
+    }
+    const completam = [...fixos, ...melhor];
+    // alternativas: há outra escolha tão boa quanto esta ("Sortear de novo" pode mudar algo).
+    return { completam, sobram: disponiveis.filter(j => !completam.includes(j)), alternativas: empatadas > 1 };
+  }
+
+  // P2: no empate, sorteio 50/50 de quem sai.
+  function sortearPerdedor(a, b, rng = Math.random) { return rng() < 0.5 ? a : b; }
+
+  // Proposta para a tela de confirmação; não muda a pelada. ficaram: nomes do perdedor que
+  // continuam (desmarcados = foram embora).
+  function proporFimDePartida(p, { vencedor, perdedor, empate = false, ficaram, rng = Math.random }) {
+    const P = timeDe(p, perdedor);
+    const disponiveis = P.jogadores.filter(j => ficaram.includes(j.nome));
+    const I = incompleto(p, P);
+    const base = { vencedor, perdedor, empate, completa: null, completam: [], sobram: disponiveis, alternativas: false };
+    if (!I) return base;
+    const outros = p.times.filter(t => t !== I && t !== P && t.jogadores.length === TAM_TIME);
+    const alvo = outros.length ? outros.reduce((s, t) => s + soma(t.jogadores), 0) / outros.length : null;
+    return { ...base, completa: I.numero, ...escolherCompletar(disponiveis, TAM_TIME - I.jogadores.length, I.jogadores, alvo, p.sobras, rng) };
+  }
+
+  // Os estados guardados nunca mudam: a pilha é reaproveitada, só o estado atual é copiado.
+  function comDesfazer(p, rotulo) {
+    const q = copia({ ...p, desfazer: [] });
+    q.desfazer = [...p.desfazer, { rotulo, estado: copia(q) }];
+    return q;
+  }
+
+  // P1, P3, P6, P7, P8.
+  function aplicarFimDePartida(p, prop, agora) {
+    const { vencedor: W, perdedor: P } = prop;
+    const q = comDesfazer(p, `partida ${p.partidas.length + 1}`);
+    q.vitorias[W] = (q.vitorias[W] || 0) + 1;
+    delete q.vitorias[P];
+    q.times = q.times.filter(t => t.numero !== P);
+    if (prop.completa != null) {
+      timeDe(q, prop.completa).jogadores.push(...copia(prop.completam));
+      if (prop.sobram.length) {
+        q.times.push({ numero: q.proximo, jogadores: copia(prop.sobram) });
+        q.fila.push(q.proximo++);
+        for (const j of prop.sobram) q.sobras[j.nome] = (q.sobras[j.nome] || 0) + 1;
+      }
+    } else if (prop.sobram.length) {
+      q.times.push({ numero: P, jogadores: copia(prop.sobram) });
+      q.fila.push(P);
+    }
+    const entra = q.fila.shift();
+    q.quadra = entra == null ? [W] : p.quadra.map(n => (n === P ? entra : n));
+    q.partidas.push({
+      numero: p.partidas.length + 1, quadra: p.quadra.slice(), vencedor: W, perdedor: P, empate: !!prop.empate,
+      completa: prop.completa, completam: nomes(prop.completam), sobram: nomes(prop.sobram), fim: agora,
+    });
+    q.cronometro = null;
+    return q;
+  }
+
+  // "+ Chegou alguém": entra no time incompleto ou abre um time novo no fim da fila.
+  function chegouNaPelada(p, jogador) {
+    const q = comDesfazer(p, `chegada de ${jogador.nome}`);
+    const I = incompleto(q);
+    const j = { nome: jogador.nome, estrelas: jogador.estrelas, atrasado: true };
+    if (I) I.jogadores.push(j);
+    else { q.times.push({ numero: q.proximo, jogadores: [j] }); q.fila.push(q.proximo++); }
+    if (q.quadra.length < 2 && q.fila.length) q.quadra.push(q.fila.shift());
+    return q;
+  }
+
+  function encerrarPelada(p, agora) {
+    const q = comDesfazer(p, 'encerramento');
+    q.status = 'encerrada'; q.fim = agora; q.cronometro = null;
+    return q;
+  }
+
+  function desfazerPelada(p) {
+    if (!p.desfazer.length) return p;
+    const ultimo = p.desfazer[p.desfazer.length - 1];
+    return { ...copia(ultimo.estado), cronometro: null, desfazer: p.desfazer.slice(0, -1) };
+  }
+
+  const nomesNaPelada = p => p.times.flatMap(t => nomes(t.jogadores));
+
+  // Formato do resultado (para textoWhatsApp e para a página ao vivo): em quadra primeiro, depois a fila.
+  function resultadoDaPelada(p, data, goleiros) {
+    const t = (n, emQuadra) => {
+      const x = timeDe(p, n);
+      return { numero: n, emQuadra, jogadores: x.jogadores, faltam: TAM_TIME - x.jogadores.length };
+    };
+    return { data, goleiros, times: [...p.quadra.map(n => t(n, true)), ...p.fila.map(n => t(n, false))] };
+  }
+
+  // Documento público da página ao vivo: só nomes. NUNCA estrelas, prioridade ou mensalista.
+  // Limites do firestore.rules (nome até 60 letras, até 6 goleiros): passar deles recusaria o documento inteiro.
+  const nomeCurto = n => n.slice(0, 60);
+  const goleirosCurtos = gs => gs.slice(0, 6).map(nomeCurto);
+  function documentoAoVivo(resultado, { status, vitorias = {}, partidas = 0 }) {
+    const time = (t, extra) => ({ numero: t.numero, jogadores: nomes(t.jogadores).map(nomeCurto), ...extra(t) });
+    return {
+      status, data: dataISO(resultado.data), goleiros: goleirosCurtos(resultado.goleiros),
+      quadra: resultado.times.filter(t => t.emQuadra).map(t => time(t, x => ({ vitorias: vitorias[x.numero] || 0 }))),
+      fila: resultado.times.filter(t => !t.emQuadra).map(t => time(t, x => ({ faltam: Math.max(0, x.faltam) }))),
+      partidas,
+    };
+  }
+
+  // Data local aaaa-mm-dd (id do histórico em peladas/ e campo data da página ao vivo).
+  function dataISO(d) {
+    const x = new Date(d);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  }
+
+  const horaCurta = d => new Date(d).toTimeString().slice(0, 5);
+
   function dataCurta(d) {
     const x = new Date(d);
     return String(x.getDate()).padStart(2, '0') + '/' + String(x.getMonth() + 1).padStart(2, '0');
   }
 
   // resultado: { data, goleiros: [nome], times: [{ numero, emQuadra, jogadores: [{nome}], faltam }] }
-  function textoWhatsApp(resultado) {
+  function textoWhatsApp(resultado, linkAoVivo) {
     const linhaTime = t => {
-      const nomes = t.jogadores.map(j => j.nome).join(', ');
+      const lista = nomes(t.jogadores).join(', ');
       if (t.faltam > 0) {
         const q = t.jogadores.length;
-        return `Time ${t.numero} (${q} jogador${q > 1 ? 'es' : ''}): ${nomes} + ${t.faltam} do time que perder 🎲`;
+        return `Time ${t.numero} (${q} jogador${q > 1 ? 'es' : ''}): ${lista} + ${t.faltam} do time que perder`;
       }
-      return `Time ${t.numero}: ${nomes}`;
+      return `Time ${t.numero}: ${lista}`;
     };
     const partes = [`⚽ PELADA — ${dataCurta(resultado.data)}`];
     if (resultado.goleiros && resultado.goleiros.length) partes.push('', `🥅 Goleiros: ${resultado.goleiros.join(', ')}`);
     partes.push('', '🟢 EM QUADRA', ...resultado.times.filter(t => t.emQuadra).map(linhaTime));
     const fora = resultado.times.filter(t => !t.emQuadra);
     if (fora.length) partes.push('', '⏳ PRÓXIMOS', ...fora.map(linhaTime));
+    if (linkAoVivo) partes.push('', `📲 Ao vivo: ${linkAoVivo}`);
     return partes.join('\n');
   }
 
@@ -377,7 +550,9 @@ body.digitando .abas { display: none; }
     TAM_TIME, VAGAS_QUADRA, N_TENTATIVAS, ESTRELAS_AVULSO, estrelasDe,
     limparNome, normalizar, capitalizar, parseLista, indexarElenco, chaveJogador, separarRepetidos,
     prioridadeEfetiva, assinaturaSorteio,
-    sortear, pontuar, textoWhatsApp, dataCurta,
+    sortear, pontuar, soma, rngSemente, textoWhatsApp, dataCurta, dataISO, horaCurta, nomeCurto, goleirosCurtos, timeDe,
+    iniciarPelada, incompleto, escolherCompletar, sortearPerdedor, proporFimDePartida, aplicarFimDePartida,
+    chegouNaPelada, encerrarPelada, desfazerPelada, nomesNaPelada, resultadoDaPelada, documentoAoVivo,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
@@ -408,10 +583,12 @@ body.digitando .abas { display: none; }
     busca: '',
     modal: null,
     ajuda: 'usar', // seção aberta na aba Ajuda: usar | regras | instalar
+    aoVivo: { pendente: false, em: 0, erro: '' }, // última publicação na página ao vivo
     dia: carregarDia(),
   };
 
-  function diaVazio() { return { texto: '', itens: [], avisos: [], resultado: null, mostrarEstrelas: false }; }
+  // pelada: estado das partidas (PRD §4.7), criado no "Começar pelada" a partir do resultado.
+  function diaVazio() { return { texto: '', itens: [], avisos: [], resultado: null, pelada: null, mostrarEstrelas: false }; }
   function carregarDia() {
     try {
       const d = JSON.parse(localStorage.getItem(CHAVE_DIA));
@@ -463,6 +640,7 @@ body.digitando .abas { display: none; }
   function render() {
     document.querySelectorAll('.aba').forEach(sec => { sec.hidden = sec.id !== 'aba-' + estado.aba; });
     document.querySelectorAll('.abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === estado.aba));
+    $('.abas [data-aba="resultado"]').innerHTML = estado.dia.pelada ? '<span>⚽</span>Partida' : '<span>🎲</span>Resultado';
     renderStatus();
     TELAS[estado.aba]();
   }
@@ -600,34 +778,147 @@ body.digitando .abas { display: none; }
     $('#aba-presenca').innerHTML = h;
   }
 
-  // ----- Resultado -----
+  // ----- Resultado e Partida -----
+  const mmss = ms => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const DURACAO_PARTIDA = 7 * 60 * 1000;
+  const ultimoDesfazer = p => p.desfazer.at(-1)?.rotulo;
+
+  function cardTime(numero, jogadores, { quadra = false, extra = '' } = {}) {
+    const mostrar = estado.dia.mostrarEstrelas;
+    const somaT = L.soma(jogadores);
+    const faltam = L.TAM_TIME - jogadores.length;
+    const media = jogadores.length ? somaT / jogadores.length : 0;
+    return `<div class="time ${quadra ? 'quadra' : ''}">
+      <div class="time-topo"><b>Time ${numero}${faltam > 0 ? ` (${jogadores.length}/${L.TAM_TIME})` : ''}${extra}</b>
+        <span>soma ${somaT} · média ${media.toFixed(1).replace('.', ',')}</span></div>
+      <ul>${jogadores.map(j => `<li><span>${esc(j.nome)}${j.atrasado ? ' 🕐' : ''}</span>${mostrar ? `<span class="estrelas">${estrelasTxt(j.estrelas)}</span>` : ''}</li>`).join('')}
+      ${faltam > 0 ? `<li class="completa">+ ${faltam} do time que perder</li>` : ''}</ul></div>`;
+  }
+  const alternarEstrelas = () => `<label class="alternar"><input type="checkbox" data-campo="mostrar-estrelas" ${estado.dia.mostrarEstrelas ? 'checked' : ''}> Mostrar estrelas</label>`;
+
+  function resultadoDesatualizado() {
+    const r = estado.dia.resultado;
+    // Se o sorteio usou o elenco e ele ainda não carregou agora, a comparação seria falsa.
+    return !!(r && r.assinatura && !(r.comElenco && !estado.elencoCarregado) && r.assinatura !== assinaturaDia());
+  }
+
   function renderResultado() {
+    if (estado.dia.pelada) { renderPartida(); return; }
     const r = estado.dia.resultado;
     if (!r) { $('#aba-resultado').innerHTML = '<div class="vazio">Nenhum sorteio ainda. Marque a presença e toque em <b>Sortear</b>.</div>'; return; }
-    const mostrar = estado.dia.mostrarEstrelas;
-    const card = t => `<div class="time ${t.emQuadra ? 'quadra' : ''}">
-      <div class="time-topo"><b>Time ${t.numero}</b><span>soma ${t.soma} · média ${t.media.toFixed(1).replace('.', ',')}</span></div>
-      <ul>${t.jogadores.map(j => `<li><span>${esc(j.nome)}${j.atrasado ? ' 🕐' : ''}</span>${mostrar ? `<span class="estrelas">${estrelasTxt(j.estrelas)}</span>` : ''}</li>`).join('')}
-      ${t.faltam > 0 ? `<li class="completa">+ ${t.faltam} do time que perder 🎲</li>` : ''}</ul></div>`;
     let h = `<p class="sub">Sorteio de ${L.dataCurta(r.data)}</p>`;
-    // Se o sorteio usou o elenco e ele ainda não carregou agora, a comparação seria falsa.
-    const comparavel = !(r.comElenco && !estado.elencoCarregado);
-    if (r.assinatura && comparavel && r.assinatura !== assinaturaDia()) {
+    if (resultadoDesatualizado()) {
       h += '<div class="aviso">⚠️ A lista, a presença ou o elenco mudou depois deste sorteio. Toque em <b>Sortear de novo</b> antes de mandar no grupo.</div>';
     }
-    h += `<label class="alternar"><input type="checkbox" data-campo="mostrar-estrelas" ${mostrar ? 'checked' : ''}> Mostrar estrelas</label>`;
+    h += alternarEstrelas();
     if (r.goleiros.length) h += `<p class="sub">🥅 Goleiros: ${esc(r.goleiros.join(', '))}</p>`;
-    h += '<div class="secao">🟢 Em quadra</div>' + r.times.filter(t => t.emQuadra).map(card).join('');
+    h += '<div class="secao">🟢 Em quadra</div>' + r.times.filter(t => t.emQuadra).map(t => cardTime(t.numero, t.jogadores, { quadra: true })).join('');
     const fora = r.times.filter(t => !t.emQuadra);
-    if (fora.length) h += '<div class="secao">⏳ Próximos</div>' + fora.map(card).join('');
-    h += `<div class="btn-linha"><button class="btn" data-acao="sortear">🔄 Sortear de novo</button>
-      <button class="btn primario" data-acao="copiar">📋 Copiar para WhatsApp</button></div>`;
+    if (fora.length) h += '<div class="secao">⏳ Próximos</div>' + fora.map(t => cardTime(t.numero, t.jogadores)).join('');
+    h += `<button class="btn primario grande" data-acao="comecar" style="margin-top:8px">▶️ Começar pelada</button>
+      <div class="btn-linha"><button class="btn" data-acao="sortear">🔄 Sortear de novo</button>
+      <button class="btn" data-acao="copiar">📋 Copiar para WhatsApp</button></div>` + linhaAoVivo();
     $('#aba-resultado').innerHTML = h;
   }
+
+  function renderPartida() {
+    const d = estado.dia, p = d.pelada;
+    const vit = n => p.vitorias[n] ? ` · 🏆 ${p.vitorias[n]}` : '';
+    const listaPartidas = p.partidas.length ? `<details><summary>Partidas jogadas (${p.partidas.length})</summary><ol class="partidas-lista">${p.partidas.map(x =>
+      `<li>${x.empate ? `T${x.quadra[0]} × T${x.quadra[1]}: empate, 🎲 T${x.perdedor} saiu` : `T${x.vencedor} venceu T${x.perdedor}`}</li>`).join('')}</ol></details>` : '';
+    const ultimo = ultimoDesfazer(p);
+    const desfazer = ultimo ? `<button class="btn" data-acao="desfazer">↩️ Desfazer ${esc(ultimo)}</button>` : '';
+    let h = '';
+    if (p.status === 'encerrada') {
+      h = `<div class="cartao"><h2>🏁 Pelada encerrada</h2><p class="sub">${p.partidas.length} partida${p.partidas.length === 1 ? '' : 's'}, das ${L.horaCurta(p.inicio)} às ${L.horaCurta(p.fim)}.</p>${listaPartidas}</div>
+        <div class="btn-linha">${desfazer}<button class="btn" data-acao="limpar-lista">🗑️ Nova pelada</button></div>` + linhaAoVivo();
+      $('#aba-resultado').innerHTML = h;
+      return;
+    }
+    const [a, b] = p.quadra;
+    h += b != null ? `<div class="placar">Em quadra: T${a} × T${b}</div>` : `<div class="aviso">Só o Time ${a} está em quadra. Use <b>+ Chegou alguém</b> para formar o próximo time.</div>`;
+    const c = p.cronometro;
+    h += `<div class="crono ${c && c.avisou ? 'acabou' : ''}"><span id="crono">${mmss(c ? Math.max(0, c.fim - Date.now()) : DURACAO_PARTIDA)}</span>
+      <button class="btn" data-acao="crono">${c ? '⏹️ Parar' : '⏱️ Iniciar'}</button></div>`;
+    h += `<button class="btn primario grande" data-acao="fim-partida" ${b == null ? 'disabled' : ''}>🏁 Fim da partida</button>`;
+    h += alternarEstrelas();
+    if (d.resultado.goleiros.length) h += `<p class="sub">🥅 Goleiros: ${esc(d.resultado.goleiros.join(', '))}</p>`;
+    h += '<div class="secao">🟢 Em quadra</div>' + p.quadra.map(n => cardTime(n, L.timeDe(p, n).jogadores, { quadra: true, extra: vit(n) })).join('');
+    if (p.fila.length) h += '<div class="secao">⏳ Fila</div>' + p.fila.map(n => cardTime(n, L.timeDe(p, n).jogadores)).join('');
+    h += `<div class="btn-linha"><button class="btn" data-acao="chegou-alguem">➕ Chegou alguém</button>${desfazer}</div>
+      <div class="btn-linha"><button class="btn" data-acao="copiar">📋 Copiar para WhatsApp</button>
+      <button class="btn" data-acao="encerrar">🏁 Encerrar pelada</button></div>` + listaPartidas + linhaAoVivo();
+    $('#aba-resultado').innerHTML = h;
+  }
+
+  // ----- Página ao vivo -----
+  // Times de agora no formato do resultado: os da pelada, se começou; senão, os do sorteio.
+  function resultadoAtual() {
+    const d = estado.dia, p = d.pelada;
+    return p ? L.resultadoDaPelada(p, p.inicio, d.resultado.goleiros) : d.resultado;
+  }
+  function documentoAtual() {
+    const r = resultadoAtual(), p = estado.dia.pelada;
+    if (!r) return null;
+    return L.documentoAoVivo(r, p ? { status: p.status, vitorias: p.vitorias, partidas: p.partidas.length } : { status: 'sorteado' });
+  }
+  let seqAoVivo = 0;
+  // status: força o status publicado (ex.: 'encerrada' antes de apagar a pelada do celular).
+  function publicarAoVivo(status) {
+    const atual = documentoAtual();
+    const fb = estado.fb, dados = atual && status ? { ...atual, status } : atual;
+    if (!CODIGO_AO_VIVO || !dados || !fb || estado.status !== 'ok') return;
+    const n = ++seqAoVivo;
+    estado.aoVivo = { ...estado.aoVivo, pendente: true, erro: '' };
+    fb.setDoc(fb.doc(fb.db, 'aoVivo', CODIGO_AO_VIVO), { ...dados, atualizadoEm: fb.serverTimestamp() })
+      .then(() => { if (n === seqAoVivo) estado.aoVivo = { pendente: false, em: Date.now(), erro: '' }; })
+      .catch(e => { if (n === seqAoVivo) estado.aoVivo = { ...estado.aoVivo, pendente: false, erro: e.code || e.message }; })
+      .finally(() => { if (estado.aba === 'resultado') render(); });
+  }
+  function linhaAoVivo() {
+    if (!URL_AO_VIVO) return '';
+    const a = estado.aoVivo;
+    let txt;
+    if (estado.status !== 'ok') txt = 'entre como organizador (aba Elenco) para publicar';
+    else if (a.erro) txt = `⚠️ não atualizou (${esc(a.erro)}) <button class="link" data-acao="publicar">Tentar de novo</button>`;
+    else if (a.pendente) txt = navigator.onLine ? 'enviando…' : 'salvo no celular, vai quando tiver internet';
+    else if (a.em) txt = `atualizada às ${L.horaCurta(a.em)}`;
+    else txt = `<button class="link" data-acao="publicar">Publicar agora</button>`;
+    return `<p class="vivo">📡 Página ao vivo: ${txt}<br><button class="link" data-acao="copiar-link">🔗 Copiar link da página ao vivo</button></p>`;
+  }
+
+  // ----- Cronômetro (7 min, opcional) -----
+  let somAlarme = null;
+  function alarme() {
+    try {
+      [0, 0.4, 0.8, 1.2].forEach(t => {
+        const o = somAlarme.createOscillator(), g = somAlarme.createGain();
+        o.frequency.value = 880; g.gain.value = 0.3;
+        o.connect(g); g.connect(somAlarme.destination);
+        o.start(somAlarme.currentTime + t); o.stop(somAlarme.currentTime + t + 0.25);
+      });
+    } catch (e) { /* sem áudio */ }
+    if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]); // o iPhone não vibra pelo navegador
+    toast('⏱️ Fim do tempo!', 6000);
+  }
+  setInterval(() => {
+    const c = estado.dia.pelada && estado.dia.pelada.cronometro;
+    if (!c) return;
+    const resta = Math.max(0, c.fim - Date.now());
+    const el = $('#crono');
+    if (el) el.textContent = mmss(resta);
+    if (resta === 0 && !c.avisou) {
+      c.avisou = true; salvarDia(); alarme();
+      if (el) el.parentElement.classList.add('acabou');
+    }
+  }, 500);
 
   // ----- Instalar -----
   // Uma única fonte para a aba e para a mensagem do grupo; **x** vira negrito na aba.
   const URL_APP = 'https://leonardobarony.github.io/pelada_app/';
+  // Código fixo da página ao vivo (config.js): o mesmo em todos os celulares de organizador.
+  const CODIGO_AO_VIVO = window.PELADA_CONFIG?.aoVivo?.codigo || '';
+  const URL_AO_VIVO = CODIGO_AO_VIVO ? `${URL_APP}ao-vivo.html?p=${CODIGO_AO_VIVO}` : '';
   const INSTALAR = {
     titulo: '⚽ App da Pelada',
     intro: 'Salvem o app na tela do celular pra abrir rapidinho no domingo 👇',
@@ -700,7 +991,16 @@ body.digitando .abas { display: none; }
       '**Time 1 e Time 2** começam jogando. Os outros seguem a ordem de entrada.',
       '🕐 marca quem estava atrasado.',
       '**🔄 Sortear de novo** gera outra combinação, também equilibrada.',
-      '**📋 Copiar para WhatsApp** copia os times para colar no grupo.',
+      'Os times já aparecem na **📡 página ao vivo**, cujo link fica fixo no grupo.',
+      'Quando a bola for rolar, toque em **▶️ Começar pelada**: os times ficam fixos e a aba vira **⚽ Partida**.',
+    ]],
+    ['⚽ Partida', [
+      'No fim de cada jogo, toque em **🏁 Fim da partida** e escolha quem venceu, ou **Empate 🎲**.',
+      'Desmarque quem do time que perdeu **foi embora**. O app mostra quem completa o time incompleto e quem sobra.',
+      '**➕ Chegou alguém** coloca quem chegou no time incompleto da fila.',
+      '**↩️ Desfazer** volta a última ação, se algo foi marcado errado.',
+      'O **⏱️ cronômetro** de 7 minutos é opcional e toca um alarme no fim (no iPhone, só com o som ligado).',
+      '**🏁 Encerrar pelada** salva o histórico do dia. A página ao vivo atualiza a cada passo, e **📋 Copiar para WhatsApp** fica como plano B.',
     ]],
     ['📴 Sem internet', [
       'Depois do primeiro acesso, o app abre e sorteia **sem sinal**.',
@@ -728,9 +1028,16 @@ body.digitando .abas { display: none; }
     ]],
     ['🎲 Casos especiais', [
       `Com **menos de ${L.VAGAS_QUADRA} presentes** não tem sorteio: o app avisa quantos faltam.`,
-      'Se o último time ficar **incompleto**, ele é completado com jogadores do **time que perder** a partida anterior, escolhidos **na tampinha**.',
+      'Se o último time ficar **incompleto**, o app completa com jogadores do **time que perder** (veja abaixo).',
       'A mesma pessoa escrita de dois jeitos na lista **conta uma vez só**.',
-      'As estrelas **não aparecem** no texto do WhatsApp.',
+      'As estrelas **não aparecem** no texto do WhatsApp nem na página ao vivo.',
+    ]],
+    ['🔁 Durante a pelada', [
+      '**Quem ganha fica** em quadra, sem limite de vitórias.',
+      '**Quem perde sai.** No **empate**, o app sorteia (50/50) qual dos dois sai.',
+      'O time que saiu **completa o time incompleto** da fila. Tem preferência quem **sobrou menos vezes** no dia; entre esses, o app escolhe quem deixa o time mais equilibrado.',
+      'Quem sobra vira o **novo time incompleto**, no fim da fila. Se não tem time incompleto, o time que perdeu vai inteiro para o fim.',
+      'O **próximo da fila** entra contra quem ganhou.',
     ]],
   ];
   // Cartões de [título, itens]; tag 'ol' para passos numerados (Instalar), 'ul' para listas.
@@ -842,7 +1149,44 @@ body.digitando .abas { display: none; }
         </div>`).join('')}
         ${m.linhas.length ? `<button class="btn primario grande" data-acao="rapido-salvar">Salvar ${m.linhas.length} jogador${m.linhas.length > 1 ? 'es' : ''}</button>` : ''}
       </div>`;
+    } else if (m.tipo === 'fim') {
+      el.innerHTML = `<div class="painel"><h3>🏁 Fim da partida ${fechar}</h3>${m.perdedor == null ? htmlFimEscolha() : htmlFimConfirmar(m)}</div>`;
+    } else if (m.tipo === 'chegou') {
+      el.innerHTML = `<div class="painel"><h3>➕ Chegou alguém ${fechar}</h3>
+        <div class="campo"><label for="chegou-nome">Nome</label><input type="text" id="chegou-nome" data-m="nome" value="${esc(m.nome)}" maxlength="${MAX_TEXTO}" autocomplete="off">
+          <small>Entra no time incompleto da fila (ou abre um time novo no fim). Quem não está no elenco entra com ${L.ESTRELAS_AVULSO} estrelas.</small></div>
+        <button class="btn primario grande" data-acao="chegou-adicionar">Adicionar</button></div>`;
     }
+  }
+
+  // ----- Fim da partida: escolha do resultado e confirmação -----
+  function htmlFimEscolha() {
+    const [a, b] = estado.dia.pelada.quadra;
+    return `<div class="btn-linha"><button class="btn primario grande" data-acao="fim-resultado" data-v="${a}">Venceu T${a}</button>
+      <button class="btn primario grande" data-acao="fim-resultado" data-v="${b}">Venceu T${b}</button></div>
+      <button class="btn grande cheio" data-acao="fim-resultado" data-v="empate">Empate 🎲</button>`;
+  }
+  // A semente fixa a escolha entre empatados: redesenhar (desmarcar alguém) não muda o sorteio à toa.
+  const propostaFim = m => L.proporFimDePartida(estado.dia.pelada, { ...m, rng: L.rngSemente(m.semente) });
+  function htmlFimConfirmar(m) {
+    const p = estado.dia.pelada, prop = propostaFim(m);
+    const P = L.timeDe(p, m.perdedor);
+    const nomesTxt = js => js.map(j => esc(j.nome)).join(', ');
+    let h = m.empate
+      ? `<div class="moeda ${m.animou ? '' : 'gira'}">🪙</div><p class="placar ${m.animou ? '' : 'revela'}">Sorteio: T${m.perdedor} sai</p>`
+      : `<p class="placar">T${m.vencedor} venceu · T${m.perdedor} sai</p>`;
+    h += `<div class="${m.empate && !m.animou ? 'revela' : ''}"><p class="sub">Quem do Time ${m.perdedor} continua? Desmarque quem foi embora.</p>
+      ${P.jogadores.map(j => `<label class="check"><input type="checkbox" data-campo="fim-ficou" data-nome="${esc(j.nome)}" ${m.ficaram.includes(j.nome) ? 'checked' : ''}> ${esc(j.nome)}</label>`).join('')}`;
+    if (prop.completa != null) {
+      h += `<div class="aviso ok">✅ Completam o Time ${prop.completa}: ${prop.completam.length ? nomesTxt(prop.completam) : 'ninguém'}</div>`;
+      if (prop.sobram.length) h += `<div class="aviso">🔁 Sobra${prop.sobram.length > 1 ? 'm' : ''}: ${nomesTxt(prop.sobram)} → vira o Time ${p.proximo} (${prop.sobram.length}/${L.TAM_TIME}) no fim da fila</div>`;
+      else if (L.timeDe(p, prop.completa).jogadores.length + prop.completam.length < L.TAM_TIME) h += `<div class="aviso">O Time ${prop.completa} continua incompleto.</div>`;
+    } else if (prop.sobram.length) {
+      h += `<div class="aviso">↪️ O Time ${m.perdedor} vai para o fim da fila${prop.sobram.length < L.TAM_TIME ? ` (${prop.sobram.length}/${L.TAM_TIME})` : ''}.</div>`;
+    } else h += '<div class="aviso">O Time ' + m.perdedor + ' foi todo embora.</div>';
+    h += `<div class="btn-linha">${prop.alternativas ? '<button class="btn" data-acao="fim-resortear">🎲 Sortear de novo</button>' : ''}
+      <button class="btn primario" data-acao="fim-confirmar">Confirmar</button></div></div>`;
+    return h;
   }
   function renderListaApelido() {
     const m = estado.modal, alvo = $('#lista-apelido');
@@ -863,6 +1207,18 @@ body.digitando .abas { display: none; }
       .catch(e => toast('Erro ao salvar: ' + (e.code === 'permission-denied' ? 'sem permissão ou dado inválido' : e.message), 5000))
       .finally(() => clearTimeout(espera));
   }
+  // Histórico do dia em peladas/{aaaa-mm-dd}, só nomes (encerrar de novo no mesmo dia sobrescreve).
+  function salvarHistorico() {
+    const fb = estado.fb, d = estado.dia, p = d.pelada;
+    if (!fb || estado.status !== 'ok') { toast('Entre como organizador para salvar o histórico'); return; }
+    const data = L.dataISO(p.inicio);
+    gravar(fb.setDoc(fb.doc(fb.db, 'peladas', data), {
+      data, inicio: p.inicio, fim: p.fim, goleiros: L.goleirosCurtos(d.resultado.goleiros),
+      times: p.times.map(t => ({ numero: t.numero, jogadores: t.jogadores.map(j => L.nomeCurto(j.nome)) })),
+      partidas: p.partidas, sobras: p.sobras, salvoEm: fb.serverTimestamp(),
+    }), 'Pelada encerrada e histórico salvo');
+  }
+
   function conflitoNome(nomes, ignorarId) {
     for (const n of nomes) {
       const j = buscar(estado.indice, n);
@@ -901,11 +1257,12 @@ body.digitando .abas { display: none; }
       const r = L.parseLista(texto);
       if (!r.linha.length && !r.goleiros.length) { toast('Nenhum nome encontrado. Só linhas que começam com número contam.'); return; }
       const d = estado.dia;
-      if (d.itens.length && !confirm('Substituir a lista atual? A presença e o sorteio serão zerados.')) return;
+      if (d.itens.length && !confirm(`Substituir a lista atual? A presença${d.pelada ? ', o sorteio e a pelada de hoje' : ' e o sorteio'} serão zerados.`)) return;
       d.texto = texto;
       d.itens = [...r.goleiros, ...r.linha].map(x => ({ uid: novoUid(), nome: x.nome, goleiro: x.goleiro, presente: false, prioridade: null }));
       d.avisos = r.avisos;
-      d.resultado = null;
+      publicarAoVivo('encerrada'); // a página não fica mostrando a pelada que sumiu daqui
+      d.resultado = null; d.pelada = null;
       salvarDia(); render();
       toast(`${r.linha.length} de linha, ${r.goleiros.length} goleiro${r.goleiros.length === 1 ? '' : 's'}`);
     },
@@ -963,7 +1320,8 @@ body.digitando .abas { display: none; }
       salvarDia(); render();
     },
     'limpar-lista'() {
-      if (!confirm('Limpar a lista? Os nomes, a presença e o sorteio do dia serão apagados.')) return;
+      if (!confirm(`Limpar a lista? Os nomes, a presença e o sorteio${estado.dia.pelada ? ' e a pelada' : ''} do dia serão apagados.`)) return;
+      publicarAoVivo('encerrada');
       estado.dia = { ...diaVazio(), mostrarEstrelas: estado.dia.mostrarEstrelas };
       salvarDia(); render();
       toast('Lista limpa');
@@ -975,6 +1333,7 @@ body.digitando .abas { display: none; }
     },
     sortear() {
       const d = estado.dia;
+      if (d.pelada && !confirm('Sortear de novo apaga a pelada de hoje (partidas e fila). Continuar?')) return;
       const jogadores = linhaDoDia().unicos.map(i => {
         const j = cadastrado(i);
         return { nome: nomeExibido(i), estrelas: L.estrelasDe(j), presente: !!i.presente, prioridade: prioridadeDe(i) };
@@ -991,10 +1350,78 @@ body.digitando .abas { display: none; }
           jogadores: t.jogadores.map(j => ({ nome: j.nome, estrelas: j.estrelas, atrasado: !j.presente })),
         })),
       };
-      salvarDia();
+      d.pelada = null;
+      salvarDia(); publicarAoVivo();
       estado.aba = 'resultado'; window.scrollTo(0, 0); render();
     },
-    copiar() { copiarTexto(L.textoWhatsApp(estado.dia.resultado)); },
+    copiar() {
+      const link = estado.status === 'ok' ? URL_AO_VIVO : ''; // sem login a página não recebe nada
+      copiarTexto(L.textoWhatsApp(resultadoAtual(), link));
+    },
+    'copiar-link'() { copiarTexto(URL_AO_VIVO); },
+    publicar() { publicarAoVivo(); render(); },
+
+    comecar() {
+      const d = estado.dia;
+      if (resultadoDesatualizado() && !confirm('A lista, a presença ou o elenco mudou depois do sorteio. Começar com estes times mesmo assim?')) return;
+      d.pelada = L.iniciarPelada(d.resultado.times, new Date().toISOString());
+      salvarDia(); publicarAoVivo();
+      window.scrollTo(0, 0); render();
+    },
+    'fim-partida'() { abrirModal({ tipo: 'fim', perdedor: null }); },
+    'fim-resultado'(b) {
+      const [a, c] = estado.dia.pelada.quadra;
+      const outro = n => (n === a ? c : a);
+      const empate = b.dataset.v === 'empate';
+      const perdedor = empate ? L.sortearPerdedor(a, c) : outro(Number(b.dataset.v));
+      const P = L.timeDe(estado.dia.pelada, perdedor);
+      abrirModal({ tipo: 'fim', vencedor: outro(perdedor), perdedor, empate, ficaram: P.jogadores.map(j => j.nome), semente: Date.now() >>> 0, animou: false });
+      estado.modal.animou = true; // a moeda só gira nesse primeiro desenho, não a cada (des)marcação
+    },
+    'fim-resortear'() { estado.modal.semente = (estado.modal.semente + 7919) >>> 0; renderModal(); },
+    'fim-confirmar'() {
+      const d = estado.dia;
+      d.pelada = L.aplicarFimDePartida(d.pelada, propostaFim(estado.modal), new Date().toISOString());
+      salvarDia(); fecharModal(); publicarAoVivo();
+      window.scrollTo(0, 0); render();
+    },
+    'chegou-alguem'() { abrirModal({ tipo: 'chegou', nome: '' }); },
+    'chegou-adicionar'() {
+      const d = estado.dia;
+      const digitado = L.capitalizar(L.limparNome(estado.modal.nome));
+      if (!digitado) { toast('Preencha o nome'); return; }
+      const j = buscar(estado.indice, digitado);
+      const nome = j ? j.nome : digitado;
+      if (L.nomesNaPelada(d.pelada).some(x => L.normalizar(x) === L.normalizar(nome))) { toast(`${nome} já está na pelada`); return; }
+      d.pelada = L.chegouNaPelada(d.pelada, { nome, estrelas: L.estrelasDe(j) });
+      salvarDia(); fecharModal(); publicarAoVivo(); render();
+      toast(`${nome} entrou`);
+    },
+    desfazer() {
+      const p = estado.dia.pelada;
+      const rotulo = ultimoDesfazer(p);
+      const extra = rotulo === 'encerramento' ? ' O histórico do dia só é salvo de novo quando você encerrar outra vez.' : '';
+      if (!rotulo || !confirm(`Desfazer ${rotulo}?${extra}`)) return;
+      estado.dia.pelada = L.desfazerPelada(p);
+      salvarDia(); publicarAoVivo(); render();
+    },
+    encerrar() {
+      if (!confirm('Encerrar a pelada? O histórico do dia é salvo e a página ao vivo mostra "encerrada".')) return;
+      const d = estado.dia;
+      d.pelada = L.encerrarPelada(d.pelada, new Date().toISOString());
+      salvarDia(); publicarAoVivo(); render();
+      salvarHistorico();
+    },
+    crono() {
+      const p = estado.dia.pelada;
+      if (p.cronometro) p.cronometro = null;
+      else {
+        // O áudio só toca se for liberado num toque do usuário (iPhone): libera agora para o alarme.
+        try { somAlarme = somAlarme || new (window.AudioContext || window.webkitAudioContext)(); somAlarme.resume(); } catch (e) { /* sem áudio */ }
+        p.cronometro = { fim: Date.now() + DURACAO_PARTIDA, avisou: false };
+      }
+      salvarDia(); render();
+    },
     'copiar-convite'() { copiarTexto(MSG_INSTALAR); },
     'ajuda-secao'(b) { estado.ajuda = b.dataset.secao; window.scrollTo(0, 0); render(); },
 
@@ -1112,11 +1539,16 @@ body.digitando .abas { display: none; }
     } else if (t.dataset.campo === 'mostrar-estrelas') {
       estado.dia.mostrarEstrelas = t.checked;
       salvarDia(); render();
+    } else if (t.dataset.campo === 'fim-ficou' && estado.modal) {
+      const m = estado.modal, nome = t.dataset.nome;
+      m.ficaram = t.checked ? [...m.ficaram, nome] : m.ficaram.filter(n => n !== nome);
+      renderModal();
     }
   });
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.id === 'novo-nome') acoes['adicionar-item']();
+    const acaoEnter = { 'novo-nome': 'adicionar-item', 'chegou-nome': 'chegou-adicionar' }[e.target.id];
+    if (e.key === 'Enter' && acaoEnter) acoes[acaoEnter]();
     if (e.key === 'Escape' && estado.modal) fecharModal();
   });
   // Foco num campo não basta (focus() por código no iOS e o Android não encolhem a área visível): só conta
@@ -1158,7 +1590,7 @@ body.digitando .abas { display: none; }
       const col = fs.collection(db, 'jogadores');
       estado.fb = {
         db, col,
-        doc: fs.doc, addDoc: fs.addDoc, updateDoc: fs.updateDoc, writeBatch: fs.writeBatch,
+        doc: fs.doc, addDoc: fs.addDoc, updateDoc: fs.updateDoc, setDoc: fs.setDoc, writeBatch: fs.writeBatch,
         serverTimestamp: fs.serverTimestamp, arrayUnion: fs.arrayUnion,
         async entrar() {
           const prov = new fau.GoogleAuthProvider();
@@ -1189,8 +1621,11 @@ body.digitando .abas { display: none; }
           // Snapshot só de metadados (sinal voltou, gravação confirmada): atualiza o indicador
           // e não redesenha a tela, para não atrapalhar quem está digitando.
           if (estado.elencoCarregado && !snap.docChanges().length) { renderStatus(); return; }
+          const primeiraCarga = !estado.elencoCarregado;
           estado.elencoCarregado = true;
           atualizarElenco(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+          // Algo feito antes do login/carga não foi publicado: deixa a página ao vivo em dia.
+          if (primeiraCarga) publicarAoVivo();
         }, err => {
           estado.status = err.code === 'permission-denied' ? 'negado' : 'erro';
           estado.erro = err.message;

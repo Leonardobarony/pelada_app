@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-v1 is implemented. The spec is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you change behavior, and don't reopen settled decisions. UI text, domain terms and the data model are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
+v1 is live and was validated on the organizer's iPhone. **v1.1 is next**: a match-rotation screen ("Partida", PRD §4.7) and a public read-only live page (`ao-vivo.html`, §4.8); §9 of the PRD is the implementation brief. The spec is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you change behavior, and don't reopen settled decisions. Where the PRD contradicts the real setup, the real setup wins: the PRD's URLs say `/pelada/`, but the site is `/pelada_app/`. UI text, domain terms and the data model are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
 
 ## What it is
 
-This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced teams using star ratings from 1 to 5. The organizer uses it on a phone at the side of the court, often with no signal, and shares the result in a WhatsApp group.
+This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced teams using star ratings from 1 to 5. The organizer uses it on a phone at the side of the court, often with no signal, and shares the result in a WhatsApp group. From v1.1 the group follows the teams on the live page, and WhatsApp becomes plan B.
 
 ## Stack and constraints
 
@@ -43,14 +43,15 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 
 **Data split:**
 - Firestore collection `jogadores` (one doc per player, auto ID) holds the persistent roster: `nome`, `apelidos` (array), `estrelas` (int 1–5), `mensalista`, `ativo`, `criadoEm`/`atualizadoEm` (`serverTimestamp()`). Players are never deleted; they're set to `ativo = false`.
-- The day's state (pasted list, attendance, draw result) lives only in `localStorage` (wrap access in try/catch). It's never written to Firestore.
+- The day's state (pasted list, attendance, draw result and, from v1.1, the whole match state: teams, queue, win streaks, per-player "sobras" count, match history with one snapshot per match for undo) lives in `localStorage` (wrap access in try/catch). It is the source of truth and works offline.
+- v1.1 adds two Firestore paths: `aoVivo/{codigo}` is a public, read-only copy for the live page, written by admins, and it **never** carries `estrelas`, priority or `mensalista`, only names and team structure. `peladas/{yyyy-mm-dd}` is the admin-only history saved when the pelada ends.
 - "Avulsos" (walk-ins who aren't registered) get a fixed 3 stars and are **never saved**.
 
 **Offline model:** Firestore's native offline cache (`initializeFirestore` with `persistentLocalCache`); the roster is read from it without a connection. Roster edits made offline are queued by Firestore and sync automatically, and the app shows "Alteração salva no celular, será enviada quando tiver internet". Parsing and the draw run 100% on the device. The service worker uses cache-first for static assets only (including `vendor/firebase/`). Firestore and Auth calls must **not** go through the SW cache.
 
 **Auth/security:** Firebase Auth with Google sign-in, done once per phone (`browserLocalPersistence`). `firestore.rules` (example in PRD §6.0) allows read and create/update only for admin emails (`request.auth.token.email`), validates the document shape (`estrelas` int 1–5, non-empty `nome`, `apelidos` list, booleans), and denies delete. Known risk: popup/redirect login can fail in iOS standalone mode. Fallbacks are logging in once via Safari or switching to email-link sign-in.
 
-**Pipeline:** paste the WhatsApp list → parse → review and match names → attendance → draw → result and copy to WhatsApp.
+**Pipeline:** paste the WhatsApp list → parse → review and match names → attendance → draw → result → (v1.1) matches, published live; WhatsApp copy as plan B.
 
 1. **Parser** (PRD §4.2.1, rules R1–R11, with a real sample and its expected output):
    - Only lines that start with a number count. The separator can be space, `-`, `.`, `)` or `–`.
@@ -67,11 +68,12 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
    - Stage B fills the waiting teams in blocks of 4 following band order, and balances only within the same band.
    - **Balance never overrides priority.**
    - Fewer than 8 present: refuse to draw.
-   - If the last team is incomplete, flag it as "+ N do time que perder 🎲".
+   - If the last team is incomplete, it is completed by players from the team that loses (step 5). The bottle-cap draw ("tampinha") is no longer used.
+5. **Matches** (§4.7, rules P1–P8): the winner stays, with no limit. The loser leaves; on a draw the app picks the loser 50/50. The loser fills the incomplete team: players who sat out ("sobrou") the fewest times that day go first, and star balance breaks ties, aiming for the average total of the complete teams. Whoever is left over becomes the new incomplete team at the end of the queue. With no incomplete team, the loser goes whole to the end. The next team in the queue plays the winner.
 
 ## Key test case
 
-The PRD §4.2.1 sample list should yield 2 goalkeepers (Marcelo, Joanito) and 13 field players. With all 13 present, the result is Team 1 and Team 2 with 4 each, Team 3 with 4, and Team 4 with 1 player + 3 from the losing team.
+The PRD §4.2.1 sample list should yield 2 goalkeepers (Marcelo, Joanito) and 13 field players. With all 13 present, the result is Team 1 and Team 2 with 4 each, Team 3 with 4, and Team 4 with 1 player + 3 from the losing team. PRD §4.7 walks the same 13 players through three matches, one of them a draw.
 
 ## Workflow: after finishing changes
 

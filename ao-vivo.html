@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pelada ao vivo</title>
+<meta name="theme-color" content="#15803d">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<!-- Página pública e só de leitura (PRD §4.8): lê aoVivo/{código} do Firestore, sem login.
+     O documento só tem nomes e times; nunca estrelas, prioridade ou mensalista. -->
+<style>
+:root {
+  --verde: #15803d; --verde-claro: #dcfce7;
+  --fundo: #f3f5f3; --cartao: #ffffff; --texto: #14201a; --suave: #5b6b62; --borda: #d7ded9;
+  --amarelo-claro: #fff4d1; --raio: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fundo: #0e1512; --cartao: #17211c; --texto: #e7efe9; --suave: #9aaba1; --borda: #2a3830; --verde-claro: #183a26; --amarelo-claro: #3a3011; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fundo); color: var(--texto); }
+.topo { position: sticky; top: 0; z-index: 5; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: var(--verde); color: #fff; }
+.topo h1 { font-size: 19px; margin: 0; }
+main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 640px; margin: 0 auto; }
+.status { font-weight: 700; font-size: 17px; margin: 4px 4px 2px; }
+.sub { color: var(--suave); font-size: 14px; margin: 4px 4px 10px; }
+.secao { font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--suave); text-transform: uppercase; margin: 16px 4px 8px; }
+.time { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px 14px; margin-bottom: 10px; }
+.time.quadra { border: 2px solid var(--verde); background: linear-gradient(var(--verde-claro), var(--cartao) 70%); }
+.time-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.time-topo b { font-size: 18px; }
+.time-topo span { font-size: 13px; color: var(--suave); }
+.time ul { list-style: none; margin: 0; padding: 0; }
+.time li { padding: 3px 0; }
+.time .completa { color: var(--suave); font-style: italic; }
+.aviso { background: var(--amarelo-claro); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
+.vazio { text-align: center; color: var(--suave); padding: 40px 16px; }
+.rodape { text-align: center; color: var(--suave); font-size: 13px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<header class="topo"><h1>⚽ Pelada ao vivo</h1></header>
+<main id="conteudo"><div class="vazio">Carregando…</div></main>
+<script src="config.js"></script>
+<script type="module">
+const $c = document.getElementById('conteudo');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TAM_TIME = 4;
+const STATUS = {
+  sorteado: '🟡 Times sorteados, aguardando o início',
+  andamento: '🟢 Pelada em andamento',
+  encerrada: '🏁 Pelada encerrada',
+};
+const mostrar = h => { $c.innerHTML = h; };
+const codigo = new URLSearchParams(location.search).get('p') || '';
+const cfg = window.PELADA_CONFIG && window.PELADA_CONFIG.firebase;
+
+function card(t, quadra) {
+  const faltam = TAM_TIME - t.jogadores.length;
+  const extra = quadra && t.vitorias ? `🏆 ${t.vitorias} seguida${t.vitorias > 1 ? 's' : ''}` : '';
+  return `<div class="time ${quadra ? 'quadra' : ''}">
+    <div class="time-topo"><b>Time ${t.numero}${faltam > 0 ? ` (${t.jogadores.length}/${TAM_TIME})` : ''}</b><span>${extra}</span></div>
+    <ul>${t.jogadores.map(n => `<li>${esc(n)}</li>`).join('')}
+    ${faltam > 0 ? `<li class="completa">+ ${faltam} do time que perder</li>` : ''}</ul></div>`;
+}
+
+function desenhar(d, semConexao) {
+  const [, m, dia] = d.data.split('-');
+  let h = `<p class="status">${STATUS[d.status] || ''}</p><p class="sub">Pelada de ${dia}/${m}${d.partidas ? ` · ${d.partidas} partida${d.partidas > 1 ? 's' : ''} jogada${d.partidas > 1 ? 's' : ''}` : ''}</p>`;
+  if (d.goleiros.length) h += `<p class="sub">🥅 Goleiros: ${esc(d.goleiros.join(', '))}</p>`;
+  if (d.quadra.length) h += `<div class="secao">🟢 Em quadra${d.quadra.length === 2 ? `: T${d.quadra[0].numero} × T${d.quadra[1].numero}` : ''}</div>` + d.quadra.map(t => card(t, true)).join('');
+  if (d.fila.length) h += '<div class="secao">⏳ Próximos</div>' + d.fila.map(t => card(t, false)).join('');
+  // atualizadoEm é a hora do servidor; enquanto a gravação não chega, estima pela hora local.
+  const quando = d.atualizadoEm ? d.atualizadoEm.toDate() : new Date();
+  if (semConexao) h += '<div class="aviso">📴 Sem conexão: mostrando a última informação recebida.</div>';
+  h += `<p class="rodape">Atualizado às ${quando.toTimeString().slice(0, 5)}</p>`;
+  mostrar(h);
+}
+
+if (!/^[a-z0-9]{6,32}$/.test(codigo)) {
+  mostrar('<div class="vazio">Link inválido. Peça o link da página ao vivo no grupo.</div>');
+} else if (!cfg || !cfg.apiKey || cfg.apiKey.startsWith('COLE')) {
+  mostrar('<div class="vazio">Página ao vivo não configurada.</div>');
+} else {
+  try {
+    const { initializeApp } = await import('./vendor/firebase/firebase-app.js');
+    const fs = await import('./vendor/firebase/firebase-firestore.js');
+    const db = fs.getFirestore(initializeApp(cfg));
+    fs.onSnapshot(fs.doc(db, 'aoVivo', codigo), { includeMetadataChanges: true }, snap => {
+      if (!snap.exists()) {
+        if (!snap.metadata.fromCache) mostrar('<div class="vazio">Ainda não tem pelada publicada neste link.</div>');
+        return;
+      }
+      desenhar(snap.data({ serverTimestamps: 'estimate' }), snap.metadata.fromCache);
+    }, err => {
+      mostrar(`<div class="vazio">${err.code === 'permission-denied' ? 'Link inválido.' : 'Não consegui carregar. Tente de novo em instantes.'}</div>`);
+    });
+  } catch (e) {
+    mostrar('<div class="vazio">Não consegui carregar. Verifique a internet e recarregue a página.</div>');
+  }
+}
+</script>
+</body>
+</html>

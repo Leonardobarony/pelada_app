@@ -22,9 +22,7 @@ function teste(nome, fn) {
 const js = x => JSON.parse(JSON.stringify(x));
 
 // Gerador aleatório com semente, para os testes serem reproduzíveis.
-function rngSemente(s) {
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
-}
+const rngSemente = L.rngSemente;
 
 const EXEMPLO = `Bom dia a todos!
 
@@ -234,8 +232,141 @@ teste('texto para o WhatsApp', () => {
     'Time 2: E, F, G, H',
     '',
     '⏳ PRÓXIMOS',
-    'Time 3 (1 jogador): I + 3 do time que perder 🎲',
+    'Time 3 (1 jogador): I + 3 do time que perder',
   ].join('\n'));
+  assert.ok(L.textoWhatsApp({ data: '2026-12-01T11:00:00', goleiros: [], times: [] }, 'https://x/ao-vivo.html?p=abc')
+    .endsWith('\n\n📲 Ao vivo: https://x/ao-vivo.html?p=abc'));
+});
+
+// ---------- Partidas (PRD §4.7) ----------
+const AGORA = '2026-12-06T11:00:00';
+// 13 de linha como no PRD: T1, T2, T3 completos e T4 com 1. Estrelas por nome: A1=1 ... (variadas).
+function peladaDe13() {
+  const time = (n, ...ns) => ({ numero: n, jogadores: ns.map(x => ({ nome: x, estrelas: Number(x.slice(1)) })) });
+  return L.iniciarPelada([
+    time(1, 'a3', 'b3', 'c3', 'd3'), time(2, 'e5', 'f1', 'g3', 'h3'),
+    time(3, 'i4', 'j2', 'k3', 'l3'), time(4, 'm3'),
+  ], AGORA);
+}
+const nomesDo = (p, n) => js(p.times.find(t => t.numero === n).jogadores.map(j => j.nome));
+function jogar(p, vencedor, perdedor, opcoes = {}) {
+  const P = p.times.find(t => t.numero === perdedor);
+  const ficaram = opcoes.ficaram || P.jogadores.map(j => j.nome);
+  const prop = L.proporFimDePartida(p, { vencedor, perdedor, empate: !!opcoes.empate, ficaram, rng: opcoes.rng || rngSemente(1) });
+  return L.aplicarFimDePartida(p, prop, AGORA);
+}
+
+teste('partidas: sequência do PRD com 13 de linha (3 partidas, 1 empate)', () => {
+  let p = peladaDe13();
+  assert.deepEqual(js(p.quadra), [1, 2]);
+  assert.deepEqual(js(p.fila), [3, 4]);
+  // Partida 1: T1 vence. 3 do T2 completam o T4, 1 sobra e vira o T5.
+  p = jogar(p, 1, 2);
+  assert.deepEqual(js(p.quadra), [1, 3]);
+  assert.deepEqual(js(p.fila), [4, 5]);
+  assert.equal(nomesDo(p, 4).length, 4);
+  assert.equal(nomesDo(p, 5).length, 1);
+  assert.equal(p.vitorias[1], 1);
+  assert.equal(p.sobras[nomesDo(p, 5)[0]], 1);
+  // Partida 2: T3 vence. 3 do T1 completam o T5, 1 sobra e vira o T6.
+  p = jogar(p, 3, 1);
+  assert.deepEqual(js(p.quadra), [4, 3]);
+  assert.deepEqual(js(p.fila), [5, 6]);
+  assert.equal(p.vitorias[1], undefined, 'quem perde zera as vitórias seguidas');
+  assert.equal(p.vitorias[3], 1);
+  // Partida 3: empate, o sorteio tira o T4. 3 do T4 completam o T6, 1 vira o T7.
+  const perdedor = L.sortearPerdedor(3, 4, () => 0.9);
+  assert.equal(perdedor, 4);
+  p = jogar(p, 3, perdedor, { empate: true });
+  assert.deepEqual(js(p.quadra), [5, 3]);
+  assert.deepEqual(js(p.fila), [6, 7]);
+  assert.equal(p.vitorias[3], 2, 'P1: quem ganha fica, sem limite');
+  assert.equal(p.partidas.length, 3);
+  assert.equal(p.partidas[2].empate, true);
+  // Ninguém some nem duplica.
+  const todos = js(L.nomesNaPelada(p)).sort();
+  assert.deepEqual(todos, ['a3', 'b3', 'c3', 'd3', 'e5', 'f1', 'g3', 'h3', 'i4', 'j2', 'k3', 'l3', 'm3']);
+});
+
+teste('partidas: P5 rodízio (quem sobrou menos completa primeiro) e P4 equilíbrio', () => {
+  const r = L.escolherCompletar(
+    [{ nome: 'x', estrelas: 5 }, { nome: 'y', estrelas: 1 }, { nome: 'z', estrelas: 3 }, { nome: 'w', estrelas: 3 }],
+    3, [{ nome: 'm', estrelas: 3 }], 12, { x: 2 }, rngSemente(3));
+  assert.deepEqual(js(r.sobram.map(j => j.nome)), ['x'], 'x já sobrou 2 vezes: os outros completam');
+  // Sem histórico de sobras, vale o equilíbrio. Base 3 + 3 de {5,1,3,4}: somas 12, 13, 15 e 11.
+  const r2 = L.escolherCompletar(
+    [{ nome: 'x', estrelas: 5 }, { nome: 'y', estrelas: 1 }, { nome: 'z', estrelas: 3 }, { nome: 'w', estrelas: 4 }],
+    3, [{ nome: 'm', estrelas: 3 }], 11, {}, rngSemente(3));
+  assert.deepEqual(js(r2.completam.map(j => j.nome)).sort(), ['w', 'y', 'z'], '3+1+3+4 = 11 é exatamente o alvo');
+});
+
+teste('partidas: P8 sem time incompleto o perdedor vai inteiro para o fim', () => {
+  const time = (n, ...ns) => ({ numero: n, jogadores: ns.map(x => ({ nome: x, estrelas: 3 })) });
+  let p = L.iniciarPelada([time(1, 'a', 'b', 'c', 'd'), time(2, 'e', 'f', 'g', 'h'), time(3, 'i', 'j', 'k', 'l')], AGORA);
+  p = jogar(p, 2, 1);
+  assert.deepEqual(js(p.quadra), [3, 2]);
+  assert.deepEqual(js(p.fila), [1]);
+  assert.deepEqual(nomesDo(p, 1), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(js(p.sobras), {});
+});
+
+teste('partidas: quem foi embora sai, chegada e desfazer', () => {
+  let p = peladaDe13();
+  // Do T2 só ficam 2: completam o T4 (que fica com 3) e ninguém sobra.
+  p = jogar(p, 1, 2, { ficaram: ['e5', 'f1'] });
+  assert.deepEqual(js(p.fila), [4]);
+  assert.equal(nomesDo(p, 4).length, 3);
+  assert.ok(!L.nomesNaPelada(p).includes('g3'));
+  // Chegou alguém: completa o T4.
+  p = L.chegouNaPelada(p, { nome: 'Novo', estrelas: 3 });
+  assert.equal(nomesDo(p, 4).length, 4);
+  // Outro chega: abre o T5 no fim da fila.
+  p = L.chegouNaPelada(p, { nome: 'Outro', estrelas: 3 });
+  assert.deepEqual(js(p.fila), [4, 5]);
+  // Desfazer volta uma ação por vez.
+  p = L.desfazerPelada(p);
+  assert.deepEqual(js(p.fila), [4]);
+  p = L.desfazerPelada(p);
+  p = L.desfazerPelada(p);
+  assert.deepEqual(js(p.quadra), [1, 2]);
+  assert.deepEqual(js(p.fila), [3, 4]);
+  assert.equal(p.partidas.length, 0);
+  assert.equal(p.desfazer.length, 0);
+});
+
+teste('partidas: time incompleto em quadra recebe quem chega', () => {
+  const time = (n, k) => ({ numero: n, jogadores: Array.from({ length: k }, (_, i) => ({ nome: `t${n}j${i}`, estrelas: 3 })) });
+  let p = L.iniciarPelada([time(1, 4), time(2, 4), time(3, 1)], AGORA);
+  // Do T2 só 2 continuam: completam o T3 até 3/4, ninguém sobra, e o T3 entra em quadra incompleto.
+  p = jogar(p, 1, 2, { ficaram: ['t2j0', 't2j1'] });
+  assert.deepEqual(js(p.quadra), [1, 3]);
+  assert.equal(nomesDo(p, 3).length, 3);
+  p = L.chegouNaPelada(p, { nome: 'Novo', estrelas: 3 });
+  assert.equal(nomesDo(p, 3).length, 4, 'quem chega completa o time que está em quadra');
+  assert.deepEqual(js(p.fila), []);
+});
+
+teste('partidas: "Sortear de novo" só quando há escolha empatada', () => {
+  const js4 = es => es.map((e, i) => ({ nome: 'p' + i, estrelas: e }));
+  assert.equal(L.escolherCompletar(js4([5, 1, 3, 4]), 3, [{ nome: 'm', estrelas: 3 }], 11, {}, rngSemente(1)).alternativas, false);
+  assert.equal(L.escolherCompletar(js4([3, 3, 3, 3]), 3, [{ nome: 'm', estrelas: 3 }], 12, {}, rngSemente(1)).alternativas, true);
+});
+
+teste('página ao vivo: só nomes, nunca estrelas', () => {
+  let p = jogar(peladaDe13(), 1, 2);
+  const r = L.resultadoDaPelada(p, AGORA, ['Marcelo', 'Joanito']);
+  const doc = js(L.documentoAoVivo(r, { status: 'andamento', vitorias: p.vitorias, partidas: p.partidas.length }));
+  assert.equal(doc.data, '2026-12-06');
+  assert.deepEqual(doc.quadra.map(t => t.numero), [1, 3]);
+  assert.equal(doc.quadra[0].vitorias, 1);
+  assert.deepEqual(doc.fila.map(t => [t.numero, t.faltam]), [[4, 0], [5, 3]]);
+  assert.ok(!/estrela|prioridade|mensalista|atrasado/.test(JSON.stringify(doc)));
+  assert.deepEqual(Object.keys(doc).sort(), ['data', 'fila', 'goleiros', 'partidas', 'quadra', 'status']);
+  // Limites das regras: nome até 60 letras e até 6 goleiros.
+  const longo = 'x'.repeat(80);
+  const d2 = L.documentoAoVivo({ data: AGORA, goleiros: Array(8).fill(longo), times: [{ numero: 1, emQuadra: true, faltam: 3, jogadores: [{ nome: longo }] }] }, { status: 'sorteado' });
+  assert.equal(d2.goleiros.length, 6);
+  assert.equal(d2.quadra[0].jogadores[0].length, 60);
 });
 
 if (falhas) { console.log(`\n${falhas} teste(s) falharam`); process.exit(1); }
