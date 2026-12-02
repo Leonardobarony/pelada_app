@@ -14,7 +14,7 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 
 - Plain HTML, CSS and JS. There's no build step, no framework and no bundler. The whole app lives in `index.html`, with CSS and JS inline.
 - The only dependency is the **Firebase JS SDK** 10.14.1 (app, auth, firestore ESM builds from gstatic). It's vendored under `vendor/firebase/` (no CDN) so it works offline. When updating it, rewrite the `from"https://www.gstatic.com/.../firebase-app.js"` imports in auth/firestore to `./firebase-app.js`.
-- Hosting is GitHub Pages (repo `pelada_app`, URL `https://leonardobarony.github.io/pelada_app/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app.
+- Hosting is GitHub Pages (repo `pelada_app`, URL `https://leonardobarony.github.io/pelada_app/`, branch `main`, root folder). **Every deploy must bump the cache version in `sw.js`** (for example `pelada-v1` → `pelada-v2`). Otherwise users keep the old app. Any new static file must also be added to the `ARQUIVOS` precache list in `sw.js`, or it won't work offline.
 - `config.js` holds `window.PELADA_CONFIG.firebase` for project `pelada-7bd1e` (web app `1:847151404993:web:d9455388dcce0ee1464140`). These values aren't secret; security comes from the rules. If `apiKey` starts with `COLE`, the app runs in "sem-config" mode: Firebase is never loaded and every name is an avulso.
 
 ## Firebase project (`pelada-7bd1e`)
@@ -30,13 +30,14 @@ This is a PWA that splits a weekly futsal pickup game ("pelada") into balanced t
 ## Commands
 
 - Run locally: `python3 -m http.server` and open `http://localhost:8000/`. Use HTTP, not `file://`, because the service worker needs localhost or HTTPS. The SW is cache-first, so after editing files do a hard reload or unregister it in devtools.
-- Tests: `node tests/run.js` (no dependencies, no single-test filter; it's one small file). It extracts the `<script id="logica">` block from `index.html` and runs it in a `vm` context.
+- Tests: `node tests/run.js` (no dependencies, no single-test filter; it's one small file). It extracts the `<script id="logica">` block from `index.html` and runs it in a `vm` context. Arrays coming from the `vm` context have a different prototype, so wrap them with the `js()` helper before `deepStrictEqual`; use `rngSemente()` for a reproducible draw.
 
 ## Code layout in `index.html`
 
 - `<script id="logica">` is pure logic with no DOM: parser, name normalization and matching, draw, WhatsApp text. It exposes `window.Logica`. Keep it DOM-free so `tests/run.js` can run it; put new rules there and cover them with a test.
 - The second script is the UI: one `estado` object, `render*()` functions that rebuild each tab's `innerHTML`, and event delegation through `data-acao` (clicks, mapped to the `acoes` table), `data-campo`/`data-m`/`data-r` (inputs). Text inputs update state without re-rendering so focus isn't lost.
 - Firebase is loaded with dynamic `import()` inside `iniciarFirebase()`, only when `config.js` is filled in.
+- The draw rules are written for players in three places: the `REGRAS` / `COMO_USAR` texts of the Ajuda tab (in the UI script), `README.md`, and the PRD. When a rule changes, update all of them.
 
 ## Architecture (spread across the PRD)
 

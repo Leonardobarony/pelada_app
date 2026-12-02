@@ -119,9 +119,12 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
 .abas button span { font-size: 22px; }
 .abas button.ativa { color: var(--verde); font-weight: 700; }
 @media (prefers-color-scheme: dark) { .abas button.ativa { color: #4ade80; } }
+/* Teclado aberto: no iOS a barra fixed fica presa ao fundo da página, não ao da área visível, e "flutua"
+   no meio da tela ao rolar. Enquanto o teclado está na tela, as abas somem (classe posta no resize do visualViewport). */
+body.digitando .abas { display: none; }
 #modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
 #modal[hidden] { display: none; }
-.painel { background: var(--fundo); width: 100%; max-width: 640px; max-height: 92vh; overflow: auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(env(safe-area-inset-bottom) + 16px); }
+.painel { background: var(--fundo); width: 100%; max-width: 640px; max-height: 92vh; max-height: 92dvh; overflow: auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(env(safe-area-inset-bottom) + 16px); }
 .painel h3 { margin: 0 0 12px; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
 .campo { margin-bottom: 14px; }
 .campo small { color: var(--suave); }
@@ -464,12 +467,13 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
     TELAS[estado.aba]();
   }
 
+  const CAMPO_TEXTO = 'textarea, input[type=text], input[type=search]';
   // Redesenho que não veio do usuário (ex.: o elenco chegou do Firestore): devolve o foco,
   // o texto digitado e o cursor ao campo em que a pessoa estava escrevendo.
   function renderSemPerderDigitacao() {
     const el = document.activeElement;
     let foco = null;
-    if (el && el.matches('main input[type=text], main input[type=search], main textarea')) {
+    if (el && el.matches(`main :is(${CAMPO_TEXTO})`)) {
       const sel = el.id ? '#' + el.id
         : el.dataset.uid ? `[data-campo="${el.dataset.campo}"][data-uid="${el.dataset.uid}"]`
         : el.dataset.campo ? `[data-campo="${el.dataset.campo}"]` : null;
@@ -1114,6 +1118,13 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 4px 8px; }
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'novo-nome') acoes['adicionar-item']();
     if (e.key === 'Escape' && estado.modal) fecharModal();
+  });
+  // Foco num campo não basta (focus() por código no iOS e o Android não encolhem a área visível): só conta
+  // como teclado aberto se a área visível ficou bem menor que a página. O teclado abrir/fechar dispara resize.
+  window.visualViewport?.addEventListener('resize', () => {
+    const teclado = Boolean(document.activeElement?.matches(CAMPO_TEXTO)
+      && visualViewport.height < document.documentElement.clientHeight - 150);
+    document.body.classList.toggle('digitando', teclado);
   });
   window.addEventListener('online', renderStatus);
   window.addEventListener('offline', renderStatus);
