@@ -50,6 +50,18 @@ rules_version = '2';
 //   - salvoEm: timestamp (serverTimestamp() em toda gravação)
 // Acesso: só admins leem e gravam (encerrar de novo no mesmo dia sobrescreve). Ninguém apaga.
 //
+// Coleção: dia (um celular controla a pelada por vez, PRD §4.7)
+// ID do documento: o mesmo código da página ao vivo ([a-z0-9], 6 a 32)
+// Campos (todos obrigatórios; nenhum outro é aceito):
+//   - dono: map { dispositivo: string (1 a 40), nome: string (1 a 60) } - celular que controla a pelada
+//   - mandato: int (>= 1) - sobe 1 a cada troca de dono
+//   - data: string 'aaaa-mm-dd'
+//   - estado: string (até 900.000) - estado do dia em JSON (lista, presença, sorteio, pelada)
+//   - atualizadoEm: timestamp (serverTimestamp() em toda gravação)
+// Acesso: só admins leem e gravam. Uma gravação só é aceita se mantém dono e mandato
+// (o dono continuando) ou se sobe o mandato em 1 (alguém assumindo). Assim, gravações
+// atrasadas de um celular que perdeu o controle são recusadas. Ninguém apaga.
+//
 // Qualquer outro caminho do banco fica negado por padrão.
 //
 // ===============================================================
@@ -178,6 +190,35 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && codigo.matches('^[a-z0-9]{6,32}$')
         && isValidAoVivo(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---------- Um celular por vez ----------
+
+    function isValidDia(d) {
+      let campos = ['dono', 'mandato', 'data', 'estado', 'atualizadoEm'];
+      return hasOnlyAllowedFields(campos) && hasRequiredFields(campos)
+        && d.dono is map
+        && d.dono.keys().hasOnly(['dispositivo', 'nome']) && d.dono.keys().hasAll(['dispositivo', 'nome'])
+        && textoValido(d.dono.dispositivo, 40) && textoValido(d.dono.nome, 60)
+        && d.mandato is int && d.mandato >= 1
+        && dataValida(d.data)
+        && d.estado is string && d.estado.size() <= 900000
+        && d.atualizadoEm == request.time;
+    }
+
+    match /dia/{codigo} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && codigo.matches('^[a-z0-9]{6,32}$')
+        && isValidDia(request.resource.data)
+        && request.resource.data.mandato == 1;
+      // Mesmo dono e mesmo mandato (continuando) ou mandato + 1 (assumindo).
+      allow update: if isAdmin()
+        && isValidDia(request.resource.data)
+        && ((request.resource.data.mandato == resource.data.mandato
+              && request.resource.data.dono == resource.data.dono)
+            || request.resource.data.mandato == resource.data.mandato + 1);
       allow delete: if false;
     }
 

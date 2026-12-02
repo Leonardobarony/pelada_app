@@ -81,6 +81,7 @@ textarea { resize: vertical; min-height: 120px; }
 .chip.avulso { background: var(--amarelo-claro); }
 .chip.gol { background: var(--azul-claro); }
 .aviso { background: var(--amarelo-claro); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+.aviso.controle .btn { display: block; width: 100%; margin-top: 8px; }
 .erro { color: var(--vermelho); }
 .sub { color: var(--suave); font-size: 14px; margin: 4px 4px 10px; }
 .contador { font-weight: 700; font-size: 17px; margin: 4px 4px 12px; }
@@ -546,6 +547,28 @@ body.digitando .abas { display: none; }
     return partes.join('\n');
   }
 
+  // ---------- Um celular por vez (v1.2, PRD §4.7 "passar a vez") ----------
+  // O dia vai para dia/{código} como texto JSON: as regras não precisam inspecionar o conteúdo
+  // (só admins leem) e o Firestore não aceita lista dentro de lista. mostrarEstrelas é de cada celular.
+  // espelho (o dia veio de outro celular) também é só deste celular.
+  function diaParaNuvem(dia) {
+    const { mostrarEstrelas, espelho, ...resto } = dia;
+    return JSON.stringify(resto);
+  }
+  function diaDaNuvem(texto) {
+    try {
+      const d = JSON.parse(texto);
+      return d && Array.isArray(d.itens) ? d : null;
+    } catch (e) { return null; }
+  }
+  // Livre: qualquer organizador pode começar uma pelada nova sem tirar a de ninguém. Pelada em
+  // andamento nunca fica livre só porque o dia virou (pelada que passa da meia-noite).
+  function diaLivre(dia, hoje) {
+    if (!dia || !dia.itens.length) return true;
+    if (dia.pelada) return dia.pelada.status === 'encerrada';
+    return dia.data !== hoje;
+  }
+
   raiz.Logica = {
     TAM_TIME, VAGAS_QUADRA, N_TENTATIVAS, ESTRELAS_AVULSO, estrelasDe,
     limparNome, normalizar, capitalizar, parseLista, indexarElenco, chaveJogador, separarRepetidos,
@@ -553,6 +576,7 @@ body.digitando .abas { display: none; }
     sortear, pontuar, soma, rngSemente, textoWhatsApp, dataCurta, dataISO, horaCurta, nomeCurto, goleirosCurtos, timeDe,
     iniciarPelada, incompleto, escolherCompletar, sortearPerdedor, proporFimDePartida, aplicarFimDePartida,
     chegouNaPelada, encerrarPelada, desfazerPelada, nomesNaPelada, resultadoDaPelada, documentoAoVivo,
+    diaParaNuvem, diaDaNuvem, diaLivre,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
@@ -584,10 +608,14 @@ body.digitando .abas { display: none; }
     modal: null,
     ajuda: 'usar', // seção aberta na aba Ajuda: usar | regras | instalar
     aoVivo: { pendente: false, em: 0, erro: '' }, // última publicação na página ao vivo
+    // Cópia do dia em dia/{código} (PRD §4.7, um celular por vez). remoto: { dono, mandato, data, dia, em }.
+    controle: controleVazio(),
+    dispositivo: idDispositivo(),
     dia: carregarDia(),
   };
 
   // pelada: estado das partidas (PRD §4.7), criado no "Começar pelada" a partir do resultado.
+  function controleVazio(semDia = false) { return { carregado: false, remoto: null, assumindo: false, semDia }; }
   function diaVazio() { return { texto: '', itens: [], avisos: [], resultado: null, pelada: null, mostrarEstrelas: false }; }
   function carregarDia() {
     try {
@@ -598,8 +626,25 @@ body.digitando .abas { display: none; }
     } catch (e) { /* localStorage indisponível ou corrompido */ }
     return diaVazio();
   }
-  function salvarDia() {
+  function salvarLocal() {
     try { localStorage.setItem(CHAVE_DIA, JSON.stringify(estado.dia)); } catch (e) { /* sem espaço / modo privado */ }
+  }
+  // Toda mudança do dia: grava no celular e, se este celular controla a pelada, manda a cópia.
+  function salvarDia() {
+    estado.dia.data = hoje();
+    estado.dia.espelho = false;
+    salvarLocal();
+    agendarEnvio();
+  }
+  const hoje = () => L.dataISO(Date.now());
+  // Identifica este celular (não a conta: duas pessoas podem usar a mesma conta Google).
+  function idDispositivo() {
+    const novo = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    try {
+      const id = localStorage.getItem('pelada.dispositivo') || novo;
+      localStorage.setItem('pelada.dispositivo', id);
+      return id;
+    } catch (e) { return novo; }
   }
   // Toda edição da lista colada invalida o aviso "X aparece 2x" da leitura. Os repetidos por
   // cadastro (duas grafias da mesma pessoa) são recalculados a cada desenho.
@@ -643,6 +688,7 @@ body.digitando .abas { display: none; }
     $('.abas [data-aba="resultado"]').innerHTML = estado.dia.pelada ? '<span>⚽</span>Partida' : '<span>🎲</span>Resultado';
     renderStatus();
     TELAS[estado.aba]();
+    if (['lista', 'presenca', 'resultado'].includes(estado.aba)) $('#aba-' + estado.aba).insertAdjacentHTML('afterbegin', avisoControle());
   }
 
   const CAMPO_TEXTO = 'textarea, input[type=text], input[type=search]';
@@ -686,13 +732,13 @@ body.digitando .abas { display: none; }
 
   // ----- Lista do dia -----
   function renderLista() {
-    const d = estado.dia;
+    const d = estado.dia, ro = bloqueado() ? 'readonly' : '';
     const goleiros = d.itens.filter(i => i.goleiro);
     const linha = d.itens.filter(i => !i.goleiro);
     let h = avisoElenco();
     h += `<div class="cartao">
       <label for="texto-lista">Cole a lista do WhatsApp</label>
-      <textarea id="texto-lista" data-campo="texto" rows="6" placeholder="1 André&#10;2 Ismar&#10;9 🥅 Marcelo&#10;...">${esc(d.texto)}</textarea>
+      <textarea id="texto-lista" data-campo="texto" rows="6" ${ro} placeholder="1 André&#10;2 Ismar&#10;9 🥅 Marcelo&#10;...">${esc(d.texto)}</textarea>
       <div class="btn-linha"><button class="btn primario" data-acao="ler-lista">Ler lista</button><button class="btn" data-acao="limpar-lista">🗑️ Limpar</button></div>
     </div>`;
     if (!d.itens.length) { $('#aba-lista').innerHTML = h; return; }
@@ -700,7 +746,7 @@ body.digitando .abas { display: none; }
     const repetidos = repetidosPorUid();
     const linhaRevisao = item => `<li class="item">
       <div class="item-topo">
-        <input type="text" data-campo="nome-item" data-uid="${item.uid}" value="${esc(item.nome)}" maxlength="${MAX_TEXTO}" aria-label="Nome">
+        <input type="text" data-campo="nome-item" data-uid="${item.uid}" ${ro} value="${esc(item.nome)}" maxlength="${MAX_TEXTO}" aria-label="Nome">
         <button class="mini ${item.goleiro ? 'on' : ''}" data-acao="alternar-goleiro" data-uid="${item.uid}" title="Alternar goleiro/linha" aria-label="Goleiro" aria-pressed="${item.goleiro}">${item.goleiro ? '🥅' : '👟'}</button>
         <button class="mini" data-acao="remover-item" data-uid="${item.uid}" title="Remover">✕</button>
       </div>
@@ -862,24 +908,147 @@ body.digitando .abas { display: none; }
     if (!r) return null;
     return L.documentoAoVivo(r, p ? { status: p.status, vitorias: p.vitorias, partidas: p.partidas.length } : { status: 'sorteado' });
   }
-  let seqAoVivo = 0;
+  // ----- Um celular por vez (PRD §4.7): cópia do dia em dia/{código} -----
+  // As regras recusam gravação de quem perdeu o controle (mandato antigo); como o dia e a página
+  // ao vivo vão no mesmo lote, a página também nunca recebe a pelada de um celular atrasado.
+  const sincroniza = () => Boolean(estado.fb && estado.usuario && CODIGO_AO_VIVO && estado.controle.carregado);
+  const souDono = () => estado.controle.remoto?.dono?.dispositivo === estado.dispositivo;
+  const precisaAssumir = () => sincroniza() && !souDono();
+  // Outro celular está com uma pelada de hoje em andamento: este só acompanha.
+  const bloqueado = () => precisaAssumir() && !L.diaLivre(estado.controle.remoto?.dia, hoje());
+  const nomeDono = () => estado.controle.remoto?.dono?.nome || 'outro organizador';
+  const meuNome = () => L.nomeCurto((estado.usuario?.displayName || '').trim().split(' ')[0] || 'Organizador');
+
+  let timerEnvio = null, aoVivoNaFila = null, seqAoVivo = 0;
+  function agendarEnvio(imediato = false) {
+    clearTimeout(timerEnvio);
+    // Digitação na lista não vira uma gravação por letra; a página ao vivo não espera.
+    timerEnvio = setTimeout(enviar, imediato || aoVivoNaFila ? 0 : 1000);
+  }
+  // Documento de dia/{código}; as regras conferem exatamente estes campos (+ atualizadoEm).
+  const docDia = (dono, mandato, dia) => ({ dono, mandato, data: dia.data || hoje(), estado: L.diaParaNuvem(dia) });
+  function enviar() {
+    const c = estado.controle;
+    if (!sincroniza() && !c.semDia) return; // dia/ ainda carregando: a fila espera, recebeuDia decide
+    const viv = aoVivoNaFila, dono = sincroniza() && souDono(), docs = [];
+    aoVivoNaFila = null;
+    if (dono) docs.push(['dia', docDia(c.remoto.dono, c.remoto.mandato, estado.dia)]);
+    // Sem dia/ (regras antigas, sem acesso): publica só a página ao vivo, como na v1.1.
+    if (viv && (dono || (c.semDia && estado.status === 'ok'))) docs.push(['aoVivo', viv]);
+    if (docs.length) gravarLote(docs);
+  }
+  // Grava tudo num lote só: se as regras recusam o dia (mandato velho), a página ao vivo também não muda.
+  function gravarLote(docs) {
+    const fb = estado.fb, lote = fb.writeBatch(fb.db);
+    const vivo = docs.some(([col]) => col === 'aoVivo');
+    for (const [col, dados] of docs) lote.set(fb.doc(fb.db, col, CODIGO_AO_VIVO), { ...dados, atualizadoEm: fb.serverTimestamp() });
+    if (vivo) estado.aoVivo = { ...estado.aoVivo, pendente: true, erro: '' };
+    const n = vivo ? ++seqAoVivo : seqAoVivo;
+    lote.commit()
+      .then(() => { if (vivo && n === seqAoVivo) estado.aoVivo = { pendente: false, em: Date.now(), erro: '' }; })
+      // permission-denied aqui quase sempre é outro celular que assumiu: o onSnapshot traz a pelada dele.
+      .catch(e => { if (n === seqAoVivo) estado.aoVivo = { ...estado.aoVivo, pendente: false, erro: e.code || e.message }; })
+      .finally(() => { if (vivo && estado.aba === 'resultado') render(); });
+  }
   // status: força o status publicado (ex.: 'encerrada' antes de apagar a pelada do celular).
+  // O documento é montado agora (antes de o dia mudar) e vai no próximo envio.
   function publicarAoVivo(status) {
     const atual = documentoAtual();
-    const fb = estado.fb, dados = atual && status ? { ...atual, status } : atual;
-    if (!CODIGO_AO_VIVO || !dados || !fb || estado.status !== 'ok') return;
-    const n = ++seqAoVivo;
-    estado.aoVivo = { ...estado.aoVivo, pendente: true, erro: '' };
-    fb.setDoc(fb.doc(fb.db, 'aoVivo', CODIGO_AO_VIVO), { ...dados, atualizadoEm: fb.serverTimestamp() })
-      .then(() => { if (n === seqAoVivo) estado.aoVivo = { pendente: false, em: Date.now(), erro: '' }; })
-      .catch(e => { if (n === seqAoVivo) estado.aoVivo = { ...estado.aoVivo, pendente: false, erro: e.code || e.message }; })
-      .finally(() => { if (estado.aba === 'resultado') render(); });
+    if (!atual) return;
+    aoVivoNaFila = status ? { ...atual, status } : atual;
+    agendarEnvio(true);
   }
+
+  // Assume a pelada (precisa de internet). Se estava livre, fica com o dia deste celular e segue
+  // com a ação que o usuário tocou; se outro celular estava com ela, pega o estado dele.
+  async function assumir(depois) {
+    const c = estado.controle, fb = estado.fb;
+    if (c.assumindo) return;
+    const livre = !bloqueado();
+    if (!livre && !confirm(`A pelada está no celular de ${nomeDono()}${c.remoto.em ? ` (atualizado às ${L.horaCurta(c.remoto.em)})` : ''}. Assumir?\n\nEste celular passa a controlar a pelada e o outro só acompanha. Se o outro ficou sem sinal, o que foi marcado nele e ainda não chegou aqui se perde.`)) return;
+    if (!navigator.onLine) { toast('Sem internet: para assumir a pelada do outro celular é preciso internet.', 5000); return; }
+    c.assumindo = true; render();
+    const ref = fb.doc(fb.db, 'dia', CODIGO_AO_VIVO), dono = { dispositivo: estado.dispositivo, nome: meuNome() };
+    try {
+      const novo = await fb.runTransaction(fb.db, async t => {
+        const snap = await t.get(ref), r = snap.exists() ? snap.data() : null;
+        const remoto = r && L.diaDaNuvem(r.estado);
+        if (livre && remoto && !L.diaLivre(remoto, hoje())) throw new Error('ocupada');
+        // Livre: fica com o que está neste celular (pode ter lista nova digitada). Ocupada: com o da nuvem.
+        const dia = livre ? estado.dia : remoto;
+        const doc = docDia(dono, (r ? r.mandato : 0) + 1, dia);
+        t.set(ref, { ...doc, atualizadoEm: fb.serverTimestamp() });
+        return { doc, dia };
+      });
+      // Já é o dono daqui em diante, sem esperar o onSnapshot (senão o próximo envio seria descartado).
+      c.remoto = { ...novo.doc, dia: novo.dia, em: Date.now() };
+      c.assumindo = false;
+      if (livre) { depois?.(); render(); return; }
+      aplicarDiaRemoto(novo.dia, false);
+      render();
+      toast('Pronto: este celular controla a pelada. Toque de novo no que ia fazer.', 4000);
+    } catch (e) {
+      c.assumindo = false; render();
+      toast(e.message === 'ocupada' ? `${nomeDono()} acabou de assumir a pelada.` : 'Não consegui assumir: ' + (e.code || e.message), 5000);
+    }
+  }
+  // espelho: o dia veio de outro celular (e não foi mexido aqui). Some na primeira mudança local.
+  function aplicarDiaRemoto(dia, espelho) {
+    // Cópia: o objeto lido da nuvem fica guardado em lerNuvem e não pode ser mexido aqui.
+    estado.dia = { ...diaVazio(), ...structuredClone(dia), espelho, mostrarEstrelas: estado.dia.mostrarEstrelas };
+    salvarLocal();
+  }
+  // Snapshot de dia/{código}. Quem é dono manda no próprio estado; os outros espelham a nuvem,
+  // menos quando a nuvem está livre e este celular tem um dia próprio (lista colada aqui).
+  // O JSON do dia só é lido quando alguém precisa dele (o dono nunca precisa) e uma vez por versão.
+  let nuvem = { texto: null, dia: null };
+  const lerNuvem = texto => (texto === nuvem.texto ? nuvem : (nuvem = { texto, dia: L.diaDaNuvem(texto) })).dia;
+  let textoEspelhado = null;
+  function recebeuDia(snap) {
+    const c = estado.controle, r = snap.exists() ? snap.data() : null;
+    const eraDono = c.carregado && souDono(), primeira = !c.carregado;
+    c.carregado = true;
+    c.remoto = r && { dono: r.dono, mandato: r.mandato, get dia() { return lerNuvem(r.estado); }, em: r.atualizadoEm ? r.atualizadoEm.toMillis() : Date.now() };
+    if (r && souDono()) {
+      // Mudanças feitas antes de o Firestore carregar (ou sem login) ainda não subiram.
+      if (primeira && r.estado !== L.diaParaNuvem(estado.dia)) {
+        if (!L.diaLivre(estado.dia, hoje())) publicarAoVivo(); else agendarEnvio(true);
+      }
+      // O eco das próprias gravações não redesenha (fecharia o teclado de quem digita a lista).
+      if (primeira || !eraDono) render();
+      return;
+    }
+    aoVivoNaFila = null; // não é o dono: nada do que ficou na fila vai
+    if (eraDono) toast(`📱 ${nomeDono()} assumiu a pelada. Este celular agora só acompanha.`, 5000);
+    const proprio = !estado.dia.espelho && !L.diaLivre(estado.dia, hoje());
+    if (proprio && L.diaLivre(c.remoto?.dia, hoje())) {
+      // Dia deste celular (talvez feito sem sinal) e ninguém com pelada em andamento: assume.
+      if (!snap.metadata.fromCache && navigator.onLine) assumir(() => publicarAoVivo());
+      renderSemPerderDigitacao(); return;
+    }
+    // Snapshot só de metadados (ou o mesmo estado já espelhado): nada a redesenhar.
+    const mudou = c.remoto?.dia && !(estado.dia.espelho && r.estado === textoEspelhado);
+    if (mudou) {
+      textoEspelhado = r.estado;
+      aplicarDiaRemoto(c.remoto.dia, true);
+      if (estado.modal && ['fim', 'chegou'].includes(estado.modal.tipo)) fecharModal();
+    }
+    if (mudou || primeira || eraDono) renderSemPerderDigitacao();
+  }
+  function avisoControle() {
+    if (estado.controle.assumindo) return '<div class="aviso controle">⏳ Assumindo a pelada…</div>';
+    if (!bloqueado()) return '';
+    const em = estado.controle.remoto.em;
+    return `<div class="aviso controle">📱 A pelada está no celular de <b>${esc(nomeDono())}</b>${em ? ` · atualizado às ${L.horaCurta(em)}` : ''}. Aqui você só acompanha.
+      <button class="btn" data-acao="assumir">🙋 Assumir a pelada</button></div>`;
+  }
+
   function linhaAoVivo() {
     if (!URL_AO_VIVO) return '';
     const a = estado.aoVivo;
     let txt;
     if (estado.status !== 'ok') txt = 'entre como organizador (aba Elenco) para publicar';
+    else if (precisaAssumir()) txt = 'quem controla a pelada atualiza';
     else if (a.erro) txt = `⚠️ não atualizou (${esc(a.erro)}) <button class="link" data-acao="publicar">Tentar de novo</button>`;
     else if (a.pendente) txt = navigator.onLine ? 'enviando…' : 'salvo no celular, vai quando tiver internet';
     else if (a.em) txt = `atualizada às ${L.horaCurta(a.em)}`;
@@ -907,7 +1076,7 @@ body.digitando .abas { display: none; }
     const resta = Math.max(0, c.fim - Date.now());
     const el = $('#crono');
     if (el) el.textContent = mmss(resta);
-    if (resta === 0 && !c.avisou) {
+    if (resta === 0 && !c.avisou && !precisaAssumir()) { // quem só acompanha não toca o alarme
       c.avisou = true; salvarDia(); alarme();
       if (el) el.parentElement.classList.add('acabou');
     }
@@ -1001,6 +1170,12 @@ body.digitando .abas { display: none; }
       '**↩️ Desfazer** volta a última ação, se algo foi marcado errado.',
       'O **⏱️ cronômetro** de 7 minutos é opcional e toca um alarme no fim (no iPhone, só com o som ligado).',
       '**🏁 Encerrar pelada** salva o histórico do dia. A página ao vivo atualiza a cada passo, e **📋 Copiar para WhatsApp** fica como plano B.',
+    ]],
+    ['📱 Mais de um organizador', [
+      '**Um celular controla a pelada por vez**: quem leu a lista ou sorteou fica com ela.',
+      'Os outros organizadores **acompanham em tempo real**, só para ver, com o aviso **"📱 A pelada está no celular de…"**.',
+      'Para passar a vez (bateria acabando, quem marcava vai jogar), toque em **🙋 Assumir a pelada** no outro celular. Precisa de internet; o celular anterior passa a só acompanhar.',
+      'Depois de **encerrada**, qualquer organizador começa a próxima pelada direto, sem precisar assumir.',
     ]],
     ['📴 Sem internet', [
       'Depois do primeiro acesso, o app abre e sorteia **sem sinal**.',
@@ -1249,9 +1424,8 @@ body.digitando .abas { display: none; }
   }
 
   // ---------- Ações ----------
-  const acoes = {
-    aba(b) { estado.aba = b.dataset.aba; window.scrollTo(0, 0); render(); },
-
+  // Ações que mexem no dia: exigem que este celular controle a pelada (PRD §4.7, um celular por vez).
+  const acoesDoDia = {
     'ler-lista'() {
       const texto = $('#texto-lista').value;
       const r = L.parseLista(texto);
@@ -1283,30 +1457,6 @@ body.digitando .abas { display: none; }
       estado.dia.itens.push({ uid: novoUid(), nome, goleiro: false, presente: false, prioridade: null });
       listaMudou(); render();
     },
-    'apelido-de'(b) { abrirModal({ tipo: 'apelido', uid: b.dataset.uid, busca: '' }); },
-    'ligar-apelido'(b) {
-      const item = itemPorUid(estado.modal.uid);
-      const j = jogadorPorId(b.dataset.id);
-      const fb = estado.fb;
-      if (item && j && fb) {
-        if (item.nome.length > MAX_TEXTO) { toast(`Apelido muito longo (máximo ${MAX_TEXTO} letras)`); return; }
-        if ((j.apelidos || []).length >= MAX_APELIDOS) { toast(`${j.nome} já tem ${MAX_APELIDOS} apelidos. Edite o cadastro dele.`); return; }
-        gravar(fb.updateDoc(fb.doc(fb.db, 'jogadores', j.id), {
-          apelidos: fb.arrayUnion(item.nome), atualizadoEm: fb.serverTimestamp(),
-        }), 'Apelido salvo');
-      }
-      fecharModal();
-    },
-    'cadastrar-item'(b) { acoes['novo-jogador'](null, itemPorUid(b.dataset.uid).nome); },
-    reativar(b) {
-      const j = jogadorPorId(b.dataset.id);
-      const fb = estado.fb;
-      if (!j || !fb) return;
-      const c = conflitoNome([j.nome, ...(j.apelidos || [])], j.id);
-      if (!confirm(c ? `${c}. Reativar ${j.nome} mesmo assim?` : `Reativar ${j.nome}?`)) return;
-      gravar(fb.updateDoc(fb.doc(fb.db, 'jogadores', j.id), { ativo: true, atualizadoEm: fb.serverTimestamp() }), `${j.nome} reativado`);
-    },
-
     chegou(b) {
       const i = itemPorUid(b.dataset.uid);
       i.presente = !i.presente;
@@ -1354,13 +1504,7 @@ body.digitando .abas { display: none; }
       salvarDia(); publicarAoVivo();
       estado.aba = 'resultado'; window.scrollTo(0, 0); render();
     },
-    copiar() {
-      const link = estado.status === 'ok' ? URL_AO_VIVO : ''; // sem login a página não recebe nada
-      copiarTexto(L.textoWhatsApp(resultadoAtual(), link));
-    },
-    'copiar-link'() { copiarTexto(URL_AO_VIVO); },
     publicar() { publicarAoVivo(); render(); },
-
     comecar() {
       const d = estado.dia;
       if (resultadoDesatualizado() && !confirm('A lista, a presença ou o elenco mudou depois do sorteio. Começar com estes times mesmo assim?')) return;
@@ -1422,9 +1566,41 @@ body.digitando .abas { display: none; }
       }
       salvarDia(); render();
     },
+  };
+  const acoes = {
+    ...acoesDoDia,
+    aba(b) { estado.aba = b.dataset.aba; window.scrollTo(0, 0); render(); },
+    'apelido-de'(b) { abrirModal({ tipo: 'apelido', uid: b.dataset.uid, busca: '' }); },
+    'ligar-apelido'(b) {
+      const item = itemPorUid(estado.modal.uid);
+      const j = jogadorPorId(b.dataset.id);
+      const fb = estado.fb;
+      if (item && j && fb) {
+        if (item.nome.length > MAX_TEXTO) { toast(`Apelido muito longo (máximo ${MAX_TEXTO} letras)`); return; }
+        if ((j.apelidos || []).length >= MAX_APELIDOS) { toast(`${j.nome} já tem ${MAX_APELIDOS} apelidos. Edite o cadastro dele.`); return; }
+        gravar(fb.updateDoc(fb.doc(fb.db, 'jogadores', j.id), {
+          apelidos: fb.arrayUnion(item.nome), atualizadoEm: fb.serverTimestamp(),
+        }), 'Apelido salvo');
+      }
+      fecharModal();
+    },
+    'cadastrar-item'(b) { acoes['novo-jogador'](null, itemPorUid(b.dataset.uid).nome); },
+    reativar(b) {
+      const j = jogadorPorId(b.dataset.id);
+      const fb = estado.fb;
+      if (!j || !fb) return;
+      const c = conflitoNome([j.nome, ...(j.apelidos || [])], j.id);
+      if (!confirm(c ? `${c}. Reativar ${j.nome} mesmo assim?` : `Reativar ${j.nome}?`)) return;
+      gravar(fb.updateDoc(fb.doc(fb.db, 'jogadores', j.id), { ativo: true, atualizadoEm: fb.serverTimestamp() }), `${j.nome} reativado`);
+    },
+    copiar() {
+      const link = estado.status === 'ok' ? URL_AO_VIVO : ''; // sem login a página não recebe nada
+      copiarTexto(L.textoWhatsApp(resultadoAtual(), link));
+    },
+    'copiar-link'() { copiarTexto(URL_AO_VIVO); },
+    assumir() { assumir(); },
     'copiar-convite'() { copiarTexto(MSG_INSTALAR); },
     'ajuda-secao'(b) { estado.ajuda = b.dataset.secao; window.scrollTo(0, 0); render(); },
-
     async entrar() {
       try { await estado.fb.entrar(); } catch (e) { toast('Erro no login: ' + (e.code || e.message), 5000); }
     },
@@ -1506,10 +1682,16 @@ body.digitando .abas { display: none; }
   document.addEventListener('click', e => {
     if (e.target.id === 'modal') { fecharModal(); return; }
     const b = e.target.closest('[data-acao]');
-    if (!b || b.disabled) return;
-    const f = acoes[b.dataset.acao];
-    if (f) f(b);
+    if (b && !b.disabled) executar(b.dataset.acao, b);
   });
+  function executar(nome, b) {
+    const f = acoes[nome];
+    if (!f) return;
+    // Mexer no dia exige que este celular controle a pelada (PRD §4.7, um celular por vez).
+    // Sem sinal e sem pelada de outro celular em andamento, segue no celular e assume quando a internet voltar.
+    if (nome in acoesDoDia && precisaAssumir() && (bloqueado() || navigator.onLine)) { assumir(() => f(b)); return; }
+    f(b);
+  }
 
   document.addEventListener('input', e => {
     const t = e.target;
@@ -1538,7 +1720,7 @@ body.digitando .abas { display: none; }
       renderInfoItens();
     } else if (t.dataset.campo === 'mostrar-estrelas') {
       estado.dia.mostrarEstrelas = t.checked;
-      salvarDia(); render();
+      salvarLocal(); render(); // preferência deste celular, não vai para a nuvem
     } else if (t.dataset.campo === 'fim-ficou' && estado.modal) {
       const m = estado.modal, nome = t.dataset.nome;
       m.ficaram = t.checked ? [...m.ficaram, nome] : m.ficaram.filter(n => n !== nome);
@@ -1548,7 +1730,7 @@ body.digitando .abas { display: none; }
 
   document.addEventListener('keydown', e => {
     const acaoEnter = { 'novo-nome': 'adicionar-item', 'chegou-nome': 'chegou-adicionar' }[e.target.id];
-    if (e.key === 'Enter' && acaoEnter) acoes[acaoEnter]();
+    if (e.key === 'Enter' && acaoEnter) executar(acaoEnter);
     if (e.key === 'Escape' && estado.modal) fecharModal();
   });
   // Foco num campo não basta (focus() por código no iOS e o Android não encolhem a área visível): só conta
@@ -1590,7 +1772,7 @@ body.digitando .abas { display: none; }
       const col = fs.collection(db, 'jogadores');
       estado.fb = {
         db, col,
-        doc: fs.doc, addDoc: fs.addDoc, updateDoc: fs.updateDoc, setDoc: fs.setDoc, writeBatch: fs.writeBatch,
+        doc: fs.doc, addDoc: fs.addDoc, updateDoc: fs.updateDoc, setDoc: fs.setDoc, writeBatch: fs.writeBatch, runTransaction: fs.runTransaction,
         serverTimestamp: fs.serverTimestamp, arrayUnion: fs.arrayUnion,
         async entrar() {
           const prov = new fau.GoogleAuthProvider();
@@ -1607,11 +1789,18 @@ body.digitando .abas { display: none; }
       };
       fau.getRedirectResult(auth).catch(e => toast('Erro no login: ' + (e.code || e.message), 5000));
 
-      let pararEscuta = null;
+      let pararEscuta = null, pararDia = null;
       fau.onAuthStateChanged(auth, usuario => {
         estado.usuario = usuario;
         if (pararEscuta) { pararEscuta(); pararEscuta = null; }
+        if (pararDia) { pararDia(); pararDia = null; }
+        estado.controle = controleVazio();
         if (!usuario) { estado.status = 'deslogado'; atualizarElenco([]); return; }
+        // Sem acesso a dia/ (regras antigas, por exemplo) o app segue só com o estado do celular.
+        if (CODIGO_AO_VIVO) pararDia = fs.onSnapshot(fs.doc(db, 'dia', CODIGO_AO_VIVO), { includeMetadataChanges: true }, recebeuDia, () => {
+          estado.controle = controleVazio(true);
+          agendarEnvio(true);
+        });
         estado.status = 'carregando'; render();
         estado.elencoCarregado = false;
         pararEscuta = fs.onSnapshot(col, { includeMetadataChanges: true }, snap => {
@@ -1621,11 +1810,8 @@ body.digitando .abas { display: none; }
           // Snapshot só de metadados (sinal voltou, gravação confirmada): atualiza o indicador
           // e não redesenha a tela, para não atrapalhar quem está digitando.
           if (estado.elencoCarregado && !snap.docChanges().length) { renderStatus(); return; }
-          const primeiraCarga = !estado.elencoCarregado;
           estado.elencoCarregado = true;
           atualizarElenco(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-          // Algo feito antes do login/carga não foi publicado: deixa a página ao vivo em dia.
-          if (primeiraCarga) publicarAoVivo();
         }, err => {
           estado.status = err.code === 'permission-denied' ? 'negado' : 'erro';
           estado.erro = err.message;

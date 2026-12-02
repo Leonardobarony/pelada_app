@@ -262,6 +262,15 @@ Time 4: ...
 - Fica salvo **no celular** em `localStorage`, como fonte principal e para funcionar offline. Inclui os times, a fila, quem está em quadra, as vitórias seguidas, a contagem de sobras de cada jogador e o histórico de partidas, com um snapshot por partida para o desfazer.
 - Uma cópia **sem estrelas** é publicada no Firestore para a página ao vivo (ver 4.8).
 
+**Mais de um organizador (v1.2, "passar a vez"):**
+- **Um celular controla a pelada por vez.** O estado do dia (lista, presença, sorteio e pelada) também é copiado para um documento **privado** do Firestore (`dia/<código>`, só admins), junto com quem é o **dono** (o celular) e um número de **mandato**.
+- O celular dono continua funcionando **sem sinal**: grava no próprio celular e as cópias (estado do dia e página ao vivo) são enviadas juntas quando a internet voltar.
+- Os outros celulares de organizador **acompanham em tempo real, só para ver**: Lista, Presença e Partida aparecem com o aviso "📱 A pelada está no celular de <nome>" e o botão **"Assumir a pelada"**.
+- **Assumir** precisa de internet: o app pega o estado mais recente da nuvem, este celular vira o dono e o anterior passa a só acompanhar. Se o celular anterior estava sem sinal, o que ele marcou e ainda não tinha enviado se perde (o app avisa antes de confirmar).
+- Quando a pelada do dia está **livre** (encerrada, lista vazia ou estado de outro dia), qualquer organizador começa a nova pelada sem precisar confirmar: o app assume sozinho no primeiro toque (também precisa de internet).
+- Gravações atrasadas de um celular que perdeu o controle são **recusadas pelas regras** (o mandato mudou), então nunca sobrescrevem a pelada nem a página ao vivo.
+- **Vários celulares mexendo ao mesmo tempo não é suportado** (exigiria internet a cada toque).
+
 ### 4.8 Página ao vivo (substitui o envio pelo WhatsApp)
 
 - **Link fixo:** `leonardobarony.github.io/pelada/ao-vivo.html?p=<código>`, em que o código é fixo e difícil de adivinhar (ex.: `k7x2p`). O link é enviado **uma vez** no grupo e pode ficar fixado lá.
@@ -450,6 +459,7 @@ pelada/
 | 8 | Em caso de empate, quem sai? | ✅ **Decidido:** o app faz um **sorteio aleatório** entre os dois times, e quem perder o sorteio é tratado como perdedor |
 | 9 | Como os times são divulgados durante a pelada? | ✅ **Decidido:** pela **página ao vivo**; o WhatsApp fica como plano B |
 | 10 | Existe rodízio de quem sobra do time que perdeu? | ✅ **Decidido:** sim. Quem sobrou **menos vezes no dia** tem prioridade para completar o time, e o equilíbrio de estrelas desempata. Assim, ninguém fica de fora sempre |
+| 11 | Dá para usar mais de um celular de organizador? | ✅ **Decidido (v1.2):** sim, **um por vez**. Outro organizador acompanha em tempo real e pode **assumir a pelada** (precisa de internet); o anterior passa a só acompanhar. Dois celulares mexendo ao mesmo tempo não é suportado (ver 4.7) |
 
 **Todas as decisões estão fechadas. O PRD está pronto para a implementação.**
 
@@ -458,7 +468,6 @@ pelada/
 - Regra "não podem cair juntos" para pares de jogadores.
 - Ajuste automático das estrelas com base nas vitórias e derrotas registradas.
 - Ranking e estatísticas da temporada (vitórias por jogador, partidas jogadas).
-- Outros organizadores com acesso de edição (a estrutura já permite: basta incluir o e-mail nas regras).
 - Histórico de sorteios salvo no Firestore.
 
 ---
@@ -537,4 +546,5 @@ Ao final: liste os arquivos alterados e um roteiro de teste simulando
 - **Leitura da lista:** só valem as linhas numeradas com nome. O app ignora cabeçalho, vagas vazias, emojis e a lista da carne, e compara nomes sem diferenciar acentos nem maiúsculas. O exemplo real e o caso de teste estão na seção 4.2.1.
 - **Partidas (v1.1):** quem ganha fica, e em caso de empate o app sorteia quem sai. O time que perdeu completa automaticamente o time incompleto, por equilíbrio de estrelas e rodízio de quem sobra, e quem sobra vira o novo time incompleto no fim da fila. Um toque por partida, com opção de desfazer.
 - **Página ao vivo (v1.1):** um link fixo e público, só de leitura, que atualiza em tempo real via Firestore, sem estrelas. Substitui o envio dos times pelo WhatsApp.
-- **Próximo passo:** implementar a v1.1 com o prompt da seção 9. Todas as decisões estão fechadas.
+- **Mais de um organizador (v1.2):** um celular controla a pelada por vez; os outros acompanham em tempo real e podem **assumir a pelada** com um toque (precisa de internet). Ver 4.7.
+- **Estado:** v1.1 no ar e validada. v1.2 (passar a vez entre celulares) descrita em 4.7 e na decisão 11.

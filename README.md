@@ -40,13 +40,17 @@ O app tem 5 abas no rodapé:
 
 O grupo acompanha os times em `ao-vivo.html?p=<código>`, uma página pública e só de leitura que atualiza sozinha a cada partida. O código é fixo (fica em `config.js`), então o link é mandado uma vez no grupo. A página mostra só nomes e times: nunca estrelas, prioridade ou mensalista.
 
+### Mais de um organizador
+
+Um celular controla a pelada por vez. Os outros organizadores acompanham em tempo real, só para ver, e podem tocar em **🙋 Assumir a pelada** (precisa de internet) para passar a vez: o celular anterior passa a só acompanhar. Depois de encerrada, qualquer organizador começa a próxima pelada direto.
+
 A especificação completa, com todas as decisões, está em [`sorteio-pelada.md`](sorteio-pelada.md).
 
 ## Como funciona
 
 - **HTML, CSS e JavaScript puros**, sem framework nem build. O app inteiro fica em [`index.html`](index.html).
-- **Firebase**: o elenco fica no **Cloud Firestore** (coleção `jogadores`, além de `aoVivo` para a página ao vivo e `peladas` para o histórico) e o login é com **Google** (Firebase Authentication). O SDK do Firebase (10.14.1) fica copiado em `vendor/firebase/`, sem CDN, para funcionar offline.
-- **Offline**: o service worker ([`sw.js`](sw.js)) guarda o app no celular, e o cache do próprio Firestore guarda o elenco. Edições feitas sem internet ficam na fila e são enviadas quando o sinal volta. O estado do dia (lista, presença e resultado) fica só no celular.
+- **Firebase**: o elenco fica no **Cloud Firestore** (coleção `jogadores`, além de `aoVivo` para a página ao vivo, `dia` com o estado do dia do celular que controla a pelada e `peladas` para o histórico) e o login é com **Google** (Firebase Authentication). O SDK do Firebase (10.14.1) fica copiado em `vendor/firebase/`, sem CDN, para funcionar offline.
+- **Offline**: o service worker ([`sw.js`](sw.js)) guarda o app no celular, e o cache do próprio Firestore guarda o elenco. Edições feitas sem internet ficam na fila e são enviadas quando o sinal volta. O estado do dia (lista, presença, sorteio e pelada) fica no celular que controla a pelada, que funciona sem sinal; uma cópia vai para o Firestore quando há internet, para os outros organizadores acompanharem e poderem assumir.
 - **Hospedagem**: GitHub Pages, servindo a raiz da branch `main`.
 
 ### Estrutura

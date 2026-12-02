@@ -369,5 +369,29 @@ teste('página ao vivo: só nomes, nunca estrelas', () => {
   assert.equal(d2.quadra[0].jogadores[0].length, 60);
 });
 
+teste('um celular por vez: dia vai e volta da nuvem sem mostrarEstrelas', () => {
+  const p = jogar(peladaDe13(), 1, 2);
+  const dia = { texto: 'x', itens: [{ uid: 'a', nome: 'André', goleiro: false, presente: true, prioridade: null }], avisos: [], resultado: null, pelada: p, data: '2026-12-06' };
+  const texto = L.diaParaNuvem({ ...dia, mostrarEstrelas: true, espelho: true });
+  assert.ok(!texto.includes('mostrarEstrelas') && !texto.includes('espelho'));
+  assert.deepEqual(js(L.diaDaNuvem(texto)), js(dia));
+  assert.equal(L.diaDaNuvem('{quebrado'), null);
+  assert.equal(L.diaDaNuvem('{"itens":3}'), null);
+});
+
+teste('um celular por vez: quando a pelada está livre para outro organizador', () => {
+  const H = '2026-12-06';
+  const base = { itens: [{ nome: 'A' }], pelada: null, data: H };
+  assert.equal(L.diaLivre(null, H), true);
+  assert.equal(L.diaLivre({ ...base, itens: [] }, H), true);
+  assert.equal(L.diaLivre({ ...base, data: '2026-11-29' }, H), true);
+  assert.equal(L.diaLivre({ ...base, data: undefined }, H), true);
+  assert.equal(L.diaLivre({ ...base, pelada: { status: 'encerrada' } }, H), true);
+  assert.equal(L.diaLivre(base, H), false);
+  assert.equal(L.diaLivre({ ...base, pelada: { status: 'andamento' } }, H), false);
+  // Pelada que passa da meia-noite continua de quem está com ela.
+  assert.equal(L.diaLivre({ ...base, data: '2026-12-05', pelada: { status: 'andamento' } }, H), false);
+});
+
 if (falhas) { console.log(`\n${falhas} teste(s) falharam`); process.exit(1); }
 console.log('\nTodos os testes passaram');
