@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-v1 and v1.1 are live and were validated on the organizer's phone. v1.1 added the match-rotation screen ("Partida", PRD §4.7) and the public read-only live page (`ao-vivo.html?p=<código>`, §4.8; the code is in `config.js` and the link is already in the WhatsApp group, so don't change it casually). The spec is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you change behavior, and don't reopen settled decisions. Where the PRD contradicts the real setup, the real setup wins: the PRD's URLs say `/pelada/`, but the site is `/pelada_app/`. UI text, domain terms and the data model are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
+v1, v1.1 and v1.2.1 are live and validated (v1.2.1 with two real phones: one controls the pelada, others follow and can take over). v1.1 added the match-rotation screen ("Partida", PRD §4.7) and the public read-only live page (`ao-vivo.html?p=<código>`, §4.8; the code is in `config.js` and the link is already in the WhatsApp group, so don't change it casually). The spec is `sorteio-pelada.md`, a PRD in Portuguese where every decision is already made (section 7). Read the relevant PRD section before you change behavior, and don't reopen settled decisions. Where the PRD contradicts the real setup, the real setup wins: the PRD's URLs say `/pelada/`, but the site is `/pelada_app/`. UI text, domain terms and the data model are all in Portuguese (`jogadores`, `estrelas`, `mensalista`, `avulso`, `goleiro`). Keep them that way.
 
 ## What it is
 
