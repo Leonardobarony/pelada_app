@@ -1,5 +1,5 @@
 // A cada deploy, incremente a versão (pelada-v1 → pelada-v2), senão os celulares continuam com o app antigo.
-const VERSAO = 'pelada-v12';
+const VERSAO = 'pelada-v13';
 const ARQUIVOS = [
   './',
   './index.html',
