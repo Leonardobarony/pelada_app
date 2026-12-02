@@ -589,6 +589,7 @@ body.digitando .abas { display: none; }
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const estrelasTxt = n => '★'.repeat(n) + '☆'.repeat(5 - n);
   const CHAVE_DIA = 'pelada.dia.v1';
+  const CHAVE_DIA_RECUSADO = 'pelada.diaRecusado'; // último dia deste celular quando perdeu o controle (recuperação manual)
   const MSG_OFFLINE = 'Alteração salva no celular, será enviada quando tiver internet';
 
   // ---------- Estado ----------
@@ -615,7 +616,9 @@ body.digitando .abas { display: none; }
   };
 
   // pelada: estado das partidas (PRD §4.7), criado no "Começar pelada" a partir do resultado.
-  function controleVazio(semDia = false) { return { carregado: false, remoto: null, assumindo: false, semDia }; }
+  // doServidor: o último snapshot de dia/ veio do servidor (não só do cache). esperou: já esperamos o
+  // servidor e ele não respondeu (sinal fraco); segue com o que tem até a próxima reconexão.
+  function controleVazio(semDia = false) { return { carregado: false, remoto: null, assumindo: false, semDia, doServidor: false, esperou: false, sincronizado: false }; }
   function diaVazio() { return { texto: '', itens: [], avisos: [], resultado: null, pelada: null, mostrarEstrelas: false }; }
   function carregarDia() {
     try {
@@ -917,6 +920,8 @@ body.digitando .abas { display: none; }
   // Outro celular está com uma pelada de hoje em andamento: este só acompanha.
   const bloqueado = () => precisaAssumir() && !L.diaLivre(estado.controle.remoto?.dia, hoje());
   const nomeDono = () => estado.controle.remoto?.dono?.nome || 'outro organizador';
+  // dia/ só do cache (app reaberto ou voltando do segundo plano): outro celular pode ter assumido.
+  const conferindo = () => sincroniza() && !estado.controle.doServidor && !estado.controle.esperou && navigator.onLine;
   const meuNome = () => L.nomeCurto((estado.usuario?.displayName || '').trim().split(' ')[0] || 'Organizador');
 
   let timerEnvio = null, aoVivoNaFila = null, seqAoVivo = 0;
@@ -946,8 +951,17 @@ body.digitando .abas { display: none; }
     const n = vivo ? ++seqAoVivo : seqAoVivo;
     lote.commit()
       .then(() => { if (vivo && n === seqAoVivo) estado.aoVivo = { pendente: false, em: Date.now(), erro: '' }; })
-      // permission-denied aqui quase sempre é outro celular que assumiu: o onSnapshot traz a pelada dele.
-      .catch(e => { if (n === seqAoVivo) estado.aoVivo = { ...estado.aoVivo, pendente: false, erro: e.code || e.message }; })
+      .catch(e => {
+        if (n === seqAoVivo) estado.aoVivo = { ...estado.aoVivo, pendente: false, erro: e.code || e.message };
+        // Recusado com o dia junto: outro celular assumiu e o listener daqui não soube (no iPhone ele
+        // fica mudo depois do segundo plano). Confere no servidor e passa a acompanhar na hora.
+        if (e.code === 'permission-denied' && docs.some(([col]) => col === 'dia')) {
+          lerDiaDoServidor().then(snap => recebeuDia(snap, true)).catch(() => {
+            toast('⚠️ Não consegui confirmar com o servidor: o que for marcado aqui pode não ser salvo.', 6000);
+            reconectar();
+          });
+        }
+      })
       .finally(() => { if (vivo && estado.aba === 'resultado') render(); });
   }
   // status: força o status publicado (ex.: 'encerrada' antes de apagar a pelada do celular).
@@ -959,15 +973,74 @@ body.digitando .abas { display: none; }
     agendarEnvio(true);
   }
 
+  // ----- Conexão com o servidor -----
+  // No iPhone, o canal do Firestore pode ficar mudo depois que o app vai para segundo plano, sem dar
+  // erro: quem acompanha fica parado e quem perdeu o controle nem fica sabendo. Derrubar e religar a
+  // rede reabre os listeners (e reenvia o que estava na fila).
+  let reconectando = null;
+  function reconectar() {
+    const fb = estado.fb;
+    if (!fb || !estado.usuario || !navigator.onLine || reconectando || estado.controle.assumindo) return;
+    estado.controle.esperou = false;
+    armarEspera(estado.controle);
+    reconectando = fb.disableNetwork(fb.db).then(() => fb.enableNetwork(fb.db)).catch(() => {}).finally(() => { reconectando = null; });
+  }
+  let escondidoEm = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) escondidoEm = Date.now();
+    else if (Date.now() - escondidoEm > 5000) reconectar();
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) reconectar(); });
+  // dia/ direto do servidor (sem cache), com limite de tempo para o sinal fraco da quadra.
+  // Espera a reconexão em curso: com a rede desligada, a leitura falharia na hora.
+  async function lerDiaDoServidor() {
+    const fb = estado.fb;
+    await reconectando;
+    let t;
+    return Promise.race([
+      fb.getDocFromServer(fb.doc(fb.db, 'dia', CODIGO_AO_VIVO)),
+      new Promise((_, falha) => { t = setTimeout(() => falha(new Error('sem resposta do servidor')), 8000); }),
+    ]).finally(() => clearTimeout(t));
+  }
+  // Com dia/ só do cache, espera o servidor até ESPERA_SERVIDOR; sem resposta (sinal fraco), segue
+  // com o que tem (esperou) até a próxima reconexão. esperaServidor resolve num caso ou no outro.
+  const ESPERA_SERVIDOR = 5000;
+  // Um timer só: armar de novo (nova reconexão) recomeça a contagem e mantém quem já está esperando.
+  let esperaServidor = Promise.resolve(), pronto = null, timerEspera = null;
+  function armarEspera(c) {
+    clearTimeout(timerEspera);
+    if (!pronto) esperaServidor = new Promise(r => { pronto = r; });
+    timerEspera = setTimeout(() => { c.esperou = true; soltarEspera(); renderSemPerderDigitacao(); }, ESPERA_SERVIDOR);
+  }
+  function soltarEspera() { clearTimeout(timerEspera); if (pronto) pronto(); pronto = null; }
+
+  function textoAssumir() {
+    const r = estado.controle.remoto, p = r.dia?.pelada, n = p ? p.partidas.length : 0, quem = nomeDono();
+    const partidas = p ? `, com ${n} partida${n === 1 ? '' : 's'} jogada${n === 1 ? '' : 's'}` : '';
+    const quando = r.em ? `, atualizada às ${L.horaCurta(r.em)} (há ${Math.max(0, Math.round((Date.now() - r.em) / 60000))} min)` : '';
+    return `A pelada está no celular de ${quem}${partidas}${quando}. Assumir?\n\nEste celular passa a controlar a pelada e o de ${quem} só acompanha. Se ${quem} marcou algo depois disso sem internet, vai se perder.`;
+  }
   // Assume a pelada (precisa de internet). Se estava livre, fica com o dia deste celular e segue
   // com a ação que o usuário tocou; se outro celular estava com ela, pega o estado dele.
   async function assumir(depois) {
     const c = estado.controle, fb = estado.fb;
     if (c.assumindo) return;
+    if (bloqueado()) {
+      if (!navigator.onLine) { toast('Sem internet: para assumir a pelada do outro celular é preciso internet.', 5000); return; }
+      // A cópia daqui pode estar atrasada: confere o servidor antes de perguntar, para a pergunta
+      // mostrar o que vai ser assumido de verdade.
+      c.assumindo = 'conferindo'; render();
+      try { recebeuDia(await lerDiaDoServidor()); } catch (e) {
+        c.assumindo = false; render();
+        toast('Não consegui falar com o servidor. Confira a internet e tente de novo.', 5000); return;
+      }
+      c.assumindo = false;
+      if (!precisaAssumir()) { render(); return; }
+    }
     const livre = !bloqueado();
-    if (!livre && !confirm(`A pelada está no celular de ${nomeDono()}${c.remoto.em ? ` (atualizado às ${L.horaCurta(c.remoto.em)})` : ''}. Assumir?\n\nEste celular passa a controlar a pelada e o outro só acompanha. Se o outro ficou sem sinal, o que foi marcado nele e ainda não chegou aqui se perde.`)) return;
-    if (!navigator.onLine) { toast('Sem internet: para assumir a pelada do outro celular é preciso internet.', 5000); return; }
+    if (!livre && !confirm(textoAssumir())) { render(); return; }
     c.assumindo = true; render();
+    await reconectando;
     const ref = fb.doc(fb.db, 'dia', CODIGO_AO_VIVO), dono = { dispositivo: estado.dispositivo, nome: meuNome() };
     try {
       const novo = await fb.runTransaction(fb.db, async t => {
@@ -1004,23 +1077,36 @@ body.digitando .abas { display: none; }
   let nuvem = { texto: null, dia: null };
   const lerNuvem = texto => (texto === nuvem.texto ? nuvem : (nuvem = { texto, dia: L.diaDaNuvem(texto) })).dia;
   let textoEspelhado = null;
-  function recebeuDia(snap) {
+  // recusada: veio de uma gravação deste celular recusada pelas regras (outro assumiu sem ele saber).
+  function recebeuDia(snap, recusada = false) {
     const c = estado.controle, r = snap.exists() ? snap.data() : null;
     const eraDono = c.carregado && souDono(), primeira = !c.carregado;
+    const doServidor = !snap.metadata.fromCache, trocou = doServidor !== c.doServidor;
     c.carregado = true;
+    c.doServidor = doServidor;
+    if (doServidor) { c.esperou = false; soltarEspera(); }
+    else if (trocou || primeira) armarEspera(c);
     c.remoto = r && { dono: r.dono, mandato: r.mandato, get dia() { return lerNuvem(r.estado); }, em: r.atualizadoEm ? r.atualizadoEm.toMillis() : Date.now() };
     if (r && souDono()) {
-      // Mudanças feitas antes de o Firestore carregar (ou sem login) ainda não subiram.
-      if (primeira && r.estado !== L.diaParaNuvem(estado.dia)) {
-        if (!L.diaLivre(estado.dia, hoje())) publicarAoVivo(); else agendarEnvio(true);
+      // Mudanças feitas antes de o Firestore carregar (ou sem login) ainda não subiram. Só com a
+      // palavra do servidor: o cache pode dizer "dono" quando outro celular já assumiu.
+      if (doServidor && !c.sincronizado) {
+        c.sincronizado = true;
+        if (r.estado !== L.diaParaNuvem(estado.dia)) { if (!L.diaLivre(estado.dia, hoje())) publicarAoVivo(); else agendarEnvio(true); }
       }
       // O eco das próprias gravações não redesenha (fecharia o teclado de quem digita a lista).
-      if (primeira || !eraDono) render();
+      if (primeira || !eraDono || trocou) renderSemPerderDigitacao();
       return;
     }
     aoVivoNaFila = null; // não é o dono: nada do que ficou na fila vai
-    if (eraDono) toast(`📱 ${nomeDono()} assumiu a pelada. Este celular agora só acompanha.`, 5000);
-    const proprio = !estado.dia.espelho && !L.diaLivre(estado.dia, hoje());
+    if (eraDono) {
+      // Guarda o que era deste celular (pode ter partidas que não subiram), para recuperar se preciso.
+      if (!estado.dia.espelho) try { localStorage.setItem(CHAVE_DIA_RECUSADO, JSON.stringify(estado.dia)); } catch (e) { /* sem espaço */ }
+      const em = c.remoto?.em ? ` às ${L.horaCurta(c.remoto.em)}` : '';
+      toast(`📱 ${nomeDono()} assumiu a pelada${em}. Este celular agora só acompanha.${recusada ? ' O que foi marcado aqui depois disso não foi salvo.' : ''}`, recusada ? 8000 : 5000);
+    }
+    // Quem acabou de perder o controle não retoma sozinho com o dia velho (fica guardado no recusado).
+    const proprio = !eraDono && !estado.dia.espelho && !L.diaLivre(estado.dia, hoje());
     if (proprio && L.diaLivre(c.remoto?.dia, hoje())) {
       // Dia deste celular (talvez feito sem sinal) e ninguém com pelada em andamento: assume.
       if (!snap.metadata.fromCache && navigator.onLine) assumir(() => publicarAoVivo());
@@ -1033,10 +1119,12 @@ body.digitando .abas { display: none; }
       aplicarDiaRemoto(c.remoto.dia, true);
       if (estado.modal && ['fim', 'chegou'].includes(estado.modal.tipo)) fecharModal();
     }
-    if (mudou || primeira || eraDono) renderSemPerderDigitacao();
+    if (mudou || primeira || eraDono || trocou) renderSemPerderDigitacao();
   }
   function avisoControle() {
-    if (estado.controle.assumindo) return '<div class="aviso controle">⏳ Assumindo a pelada…</div>';
+    const a = estado.controle.assumindo;
+    if (a) return `<div class="aviso controle">${a === 'conferindo' ? '🔄 Conferindo a pelada no servidor…' : '⏳ Assumindo a pelada…'}</div>`;
+    if (conferindo()) return '<div class="aviso controle">🔄 Conferindo com os outros celulares…</div>';
     if (!bloqueado()) return '';
     const em = estado.controle.remoto.em;
     return `<div class="aviso controle">📱 A pelada está no celular de <b>${esc(nomeDono())}</b>${em ? ` · atualizado às ${L.horaCurta(em)}` : ''}. Aqui você só acompanha.
@@ -1175,6 +1263,7 @@ body.digitando .abas { display: none; }
       '**Um celular controla a pelada por vez**: quem leu a lista ou sorteou fica com ela.',
       'Os outros organizadores **acompanham em tempo real**, só para ver, com o aviso **"📱 A pelada está no celular de…"**.',
       'Para passar a vez (bateria acabando, quem marcava vai jogar), toque em **🙋 Assumir a pelada** no outro celular. Precisa de internet; o celular anterior passa a só acompanhar.',
+      'Antes de assumir, confira na pergunta **quantas partidas** a pelada tem: se o outro celular marcou algo **sem internet**, isso se perde.',
       'Depois de **encerrada**, qualquer organizador começa a próxima pelada direto, sem precisar assumir.',
     ]],
     ['📴 Sem internet', [
@@ -1564,7 +1653,7 @@ body.digitando .abas { display: none; }
         try { somAlarme = somAlarme || new (window.AudioContext || window.webkitAudioContext)(); somAlarme.resume(); } catch (e) { /* sem áudio */ }
         p.cronometro = { fim: Date.now() + DURACAO_PARTIDA, avisou: false };
       }
-      salvarDia(); render();
+      salvarDia(); agendarEnvio(true); render(); // quem acompanha vê o cronômetro na hora
     },
   };
   const acoes = {
@@ -1684,9 +1773,17 @@ body.digitando .abas { display: none; }
     const b = e.target.closest('[data-acao]');
     if (b && !b.disabled) executar(b.dataset.acao, b);
   });
-  function executar(nome, b) {
+  let aguardando = false;
+  async function executar(nome, b) {
     const f = acoes[nome];
-    if (!f) return;
+    if (!f || (aguardando && nome in acoesDoDia)) return;
+    // Voltando do segundo plano, a cópia do dia ainda é a do cache: espera o servidor dizer quem
+    // está com a pelada (até 5 s; sem resposta, segue como sem sinal).
+    if (nome in acoesDoDia && conferindo()) {
+      aguardando = true; toast('🔄 Conferindo com os outros celulares…');
+      await esperaServidor;
+      aguardando = false;
+    }
     // Mexer no dia exige que este celular controle a pelada (PRD §4.7, um celular por vez).
     // Sem sinal e sem pelada de outro celular em andamento, segue no celular e assume quando a internet voltar.
     if (nome in acoesDoDia && precisaAssumir() && (bloqueado() || navigator.onLine)) { assumir(() => f(b)); return; }
@@ -1740,7 +1837,7 @@ body.digitando .abas { display: none; }
       && visualViewport.height < document.documentElement.clientHeight - 150);
     document.body.classList.toggle('digitando', teclado);
   });
-  window.addEventListener('online', renderStatus);
+  window.addEventListener('online', () => { renderStatus(); reconectar(); });
   window.addEventListener('offline', renderStatus);
 
   // ---------- Firebase ----------
@@ -1773,6 +1870,7 @@ body.digitando .abas { display: none; }
       estado.fb = {
         db, col,
         doc: fs.doc, addDoc: fs.addDoc, updateDoc: fs.updateDoc, setDoc: fs.setDoc, writeBatch: fs.writeBatch, runTransaction: fs.runTransaction,
+        getDocFromServer: fs.getDocFromServer, enableNetwork: fs.enableNetwork, disableNetwork: fs.disableNetwork,
         serverTimestamp: fs.serverTimestamp, arrayUnion: fs.arrayUnion,
         async entrar() {
           const prov = new fau.GoogleAuthProvider();
