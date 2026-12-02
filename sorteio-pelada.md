@@ -257,6 +257,7 @@ Time 4: ...
 - **"+ Chegou alguém":** adiciona um jogador atrasado direto ao time incompleto. Se esse time ficar completo, ele vai para a fila normalmente.
 - **"Desfazer última partida":** volta ao estado anterior, para o caso de o resultado ter sido marcado errado.
 - **Cronômetro de 7 minutos** (opcional), com aviso sonoro ou de vibração no fim.
+- **Tela acesa:** com a pelada em andamento e o app aberto, a tela não apaga sozinha (Wake Lock do navegador, como num vídeo). Vale para quem controla e para quem acompanha; ao encerrar, volta ao normal. Onde o navegador não suporta (iPhone com o app instalado antes do iOS 18.4), a tela segue o bloqueio automático do celular.
 
 **Estado da pelada:**
 - Fica salvo **no celular** em `localStorage`, como fonte principal e para funcionar offline. Inclui os times, a fila, quem está em quadra, as vitórias seguidas, a contagem de sobras de cada jogador e o histórico de partidas, com um snapshot por partida para o desfazer.

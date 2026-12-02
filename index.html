@@ -692,6 +692,7 @@ body.digitando .abas { display: none; }
     renderStatus();
     TELAS[estado.aba]();
     if (['lista', 'presenca', 'resultado'].includes(estado.aba)) $('#aba-' + estado.aba).insertAdjacentHTML('afterbegin', avisoControle());
+    atualizarTelaAcesa();
   }
 
   const CAMPO_TEXTO = 'textarea, input[type=text], input[type=search]';
@@ -1070,6 +1071,7 @@ body.digitando .abas { display: none; }
     // Cópia: o objeto lido da nuvem fica guardado em lerNuvem e não pode ser mexido aqui.
     estado.dia = { ...diaVazio(), ...structuredClone(dia), espelho, mostrarEstrelas: estado.dia.mostrarEstrelas };
     salvarLocal();
+    atualizarTelaAcesa(); // a pelada pode ter começado ou acabado no outro celular
   }
   // Snapshot de dia/{código}. Quem é dono manda no próprio estado; os outros espelham a nuvem,
   // menos quando a nuvem está livre e este celular tem um dia próprio (lista colada aqui).
@@ -1143,6 +1145,40 @@ body.digitando .abas { display: none; }
     else txt = `<button class="link" data-acao="publicar">Publicar agora</button>`;
     return `<p class="vivo">📡 Página ao vivo: ${txt}<br><button class="link" data-acao="copiar-link">🔗 Copiar link da página ao vivo</button></p>`;
   }
+
+  // ----- Tela acesa durante a pelada -----
+  // Com a pelada em andamento, pede ao navegador para não apagar a tela (Wake Lock, como num vídeo).
+  // O navegador solta o pedido quando o app sai da frente; ao voltar, pede de novo. Sem suporte
+  // (iPhone antes do iOS 18.4 no app instalado), não faz nada.
+  // Pelada esquecida sem encerrar (começou há mais de 12 h) não segura a tela.
+  const PELADA_MAXIMA = 12 * 60 * 60 * 1000;
+  let travaTela = null, pedindoTela = false, repetirPedido = false;
+  const querTelaAcesa = () => {
+    const p = estado.dia.pelada;
+    return p?.status === 'andamento' && Date.now() - Date.parse(p.inicio) < PELADA_MAXIMA && document.visibilityState === 'visible';
+  };
+  function atualizarTelaAcesa() {
+    if (!('wakeLock' in navigator)) return;
+    if (querTelaAcesa() && !travaTela && !pedindoTela) {
+      pedindoTela = true;
+      navigator.wakeLock.request('screen').then(t => {
+        travaTela = t;
+        t.addEventListener('release', () => { if (travaTela === t) travaTela = null; });
+        if (!querTelaAcesa()) atualizarTelaAcesa(); // a pelada acabou enquanto o pedido estava em curso
+      }).catch(() => { /* recusado (economia de bateria etc.): segue com a tela normal */ })
+        .finally(() => {
+          pedindoTela = false;
+          // O app saiu e voltou da frente com o pedido em curso: o navegador já soltou ou recusou; pede de novo.
+          if (repetirPedido) { repetirPedido = false; atualizarTelaAcesa(); }
+        });
+    } else if (!querTelaAcesa() && travaTela) {
+      const t = travaTela;
+      travaTela = null;
+      t.release().catch(() => {});
+    }
+  }
+  document.addEventListener('visibilitychange', () => { if (pedindoTela) repetirPedido = true; atualizarTelaAcesa(); });
+  window.addEventListener('pageshow', atualizarTelaAcesa); // iPhone: volta do bfcache sem visibilitychange
 
   // ----- Cronômetro (7 min, opcional) -----
   let somAlarme = null;
@@ -1257,6 +1293,7 @@ body.digitando .abas { display: none; }
       '**➕ Chegou alguém** coloca quem chegou no time incompleto da fila.',
       '**↩️ Desfazer** volta a última ação, se algo foi marcado errado.',
       'O **⏱️ cronômetro** de 7 minutos é opcional e toca um alarme no fim (no iPhone, só com o som ligado).',
+      'Com a pelada em andamento, a **tela fica acesa** enquanto o app estiver aberto (no iPhone instalado na tela inicial, precisa do iOS 18.4 ou mais novo).',
       '**🏁 Encerrar pelada** salva o histórico do dia. A página ao vivo atualiza a cada passo, e **📋 Copiar para WhatsApp** fica como plano B.',
     ]],
     ['📱 Mais de um organizador', [
